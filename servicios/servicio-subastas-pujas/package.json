@@ -5,6 +5,7 @@
   "scripts": {
     "desarrollo": "ts-node-dev --respawn --transpile-only src/principal.ts",
     "compilar": "tsc",
+    "test": "npm run compilar && node --test test/subastas.test.cjs",
     "iniciar": "node dist/principal.js"
   },
   "dependencies": {
