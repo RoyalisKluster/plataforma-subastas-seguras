@@ -23,3 +23,12 @@ export interface CustodiaGarantiaPuerto {
 export interface PublicadorEventosSubastaPuerto {
   publicarEvento(tipoEvento: string, datos: Record<string, unknown>): Promise<void>;
 }
+
+export interface BloqueoConcurrenciaPuerto {
+  ejecutarConBloqueo<T>(subastaId: string, accion: () => Promise<T>): Promise<T>;
+}
+
+export interface CatalogoBienesPuerto {
+  reservarBien(bienId: string): Promise<void>;
+  liberarBien(bienId: string): Promise<void>;
+}
