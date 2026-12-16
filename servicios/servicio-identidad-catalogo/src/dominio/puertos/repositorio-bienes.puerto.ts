@@ -6,6 +6,7 @@ import { BienSubastable } from '../entidades/bien-subastable';
  */
 export interface RepositorioBienesPuerto {
   guardar(bien: BienSubastable): Promise<void>;
+  reservarParaSubasta(id: string): Promise<boolean>;
   obtenerPorId(id: string): Promise<BienSubastable | null>;
   listarTodos(): Promise<BienSubastable[]>;
 }

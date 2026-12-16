@@ -5,11 +5,12 @@ export const URL_PUERTA_ENLACE =
 
 export async function consultarApiRest<T>(ruta: string, opciones?: RequestInit): Promise<T> {
   const respuesta = await fetch(`${URL_PUERTA_ENLACE}${ruta}`, {
+    ...opciones,
     headers: {
       'Content-Type': 'application/json',
+      ...(sessionStorage.getItem('token') ? { Authorization: `Bearer ${sessionStorage.getItem('token')}` } : {}),
       ...(opciones?.headers || {})
-    },
-    ...opciones
+    }
   });
   if (!respuesta.ok) {
     const detalle = await respuesta.text();

@@ -10,12 +10,27 @@ import (
 	"servicio-autopuja-agentes/interno/dominio"
 )
 
-// RepositorioAgentesMemoria es el adaptador secundario inicial del Proyecto Base.
-// TODO [Integrante 1]: Implementar `RepositorioAgentesMongo` usando `mongo-driver` contra `BD_AUTOPUJAS_URL`
-// y `ConsumidorEventosRabbitMQ` usando `amqp091-go`.
+// RepositorioAgentesMemoria es un adaptador en memoria para pruebas locales.
 type RepositorioAgentesMemoria struct {
 	mu      sync.RWMutex
 	agentes map[string]*dominio.AgenteAutopuja
+}
+
+type ResumenAgenteAutopuja struct {
+	ID                string               `json:"id"`
+	UsuarioID         string               `json:"usuarioId"`
+	SubastaID         string               `json:"subastaId"`
+	IncrementoPaso    float64              `json:"incrementoPaso"`
+	Estado            dominio.EstadoAgente `json:"estado"`
+	UltimaPujaEmitida float64              `json:"ultimaPujaEmitida"`
+}
+
+func resumirAgente(agente *dominio.AgenteAutopuja) ResumenAgenteAutopuja {
+	return ResumenAgenteAutopuja{
+		ID: agente.ID, UsuarioID: agente.UsuarioID, SubastaID: agente.SubastaID,
+		IncrementoPaso: agente.IncrementoPaso, Estado: agente.Estado,
+		UltimaPujaEmitida: agente.UltimaPujaEmitida,
+	}
 }
 
 func NuevoRepositorioAgentesMemoria() *RepositorioAgentesMemoria {
@@ -76,8 +91,16 @@ func RegistrarRutasHTTP(mux *http.ServeMux, servicio *aplicacion.ServicioAplicac
 			return
 		}
 		if r.Method == http.MethodGet {
-			lista, _ := servicio.ListarPorUsuario("")
-			responderJSON(w, http.StatusOK, lista)
+			lista, err := servicio.ListarPorUsuario(r.URL.Query().Get("usuarioId"))
+			if err != nil {
+				responderJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			resultado := make([]ResumenAgenteAutopuja, 0, len(lista))
+			for _, agente := range lista {
+				resultado = append(resultado, resumirAgente(agente))
+			}
+			responderJSON(w, http.StatusOK, resultado)
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -86,12 +109,16 @@ func RegistrarRutasHTTP(mux *http.ServeMux, servicio *aplicacion.ServicioAplicac
 				responderJSON(w, http.StatusBadRequest, map[string]string{"error": "Cuerpo JSON invalido"})
 				return
 			}
+			if cmd.UsuarioID == "" || cmd.SubastaID == "" {
+				responderJSON(w, http.StatusBadRequest, map[string]string{"error": "usuarioId y subastaId son obligatorios"})
+				return
+			}
 			agente, err := servicio.ConfigurarAgente(cmd)
 			if err != nil {
 				responderJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
-			responderJSON(w, http.StatusCreated, agente)
+			responderJSON(w, http.StatusCreated, resumirAgente(agente))
 			return
 		}
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -100,8 +127,20 @@ func RegistrarRutasHTTP(mux *http.ServeMux, servicio *aplicacion.ServicioAplicac
 	mux.HandleFunc("/api/v1/autopujas/usuario/", func(w http.ResponseWriter, r *http.Request) {
 		habilitarCORS(w)
 		usuarioID := strings.TrimPrefix(r.URL.Path, "/api/v1/autopujas/usuario/")
-		lista, _ := servicio.ListarPorUsuario(usuarioID)
-		responderJSON(w, http.StatusOK, lista)
+		if r.Method != http.MethodGet {
+			responderJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Metodo no permitido"})
+			return
+		}
+		lista, err := servicio.ListarPorUsuario(usuarioID)
+		if err != nil {
+			responderJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		resultado := make([]ResumenAgenteAutopuja, 0, len(lista))
+		for _, agente := range lista {
+			resultado = append(resultado, resumirAgente(agente))
+		}
+		responderJSON(w, http.StatusOK, resultado)
 	})
 }
 
