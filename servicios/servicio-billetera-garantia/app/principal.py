@@ -2,6 +2,7 @@
 PUNTO DE ARRANQUE: SERVICIO DE BILLETERA Y GARANTIA ESCROW (MS-3)
 Arquitectura Hexagonal en Python + FastAPI + PostgreSQL + RabbitMQ.
 """
+import os
 from contextlib import asynccontextmanager
 import os
 from typing import Optional
@@ -9,6 +10,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from app.dominio.billetera import FondosInsuficientesGarantiaExcepcion, MontoMonetarioInvalidoExcepcion
+from app.aplicacion.servicio_billetera import ServicioAplicacionBilletera
 from app.dominio.billetera import (
     EstadoRetencionInvalidoExcepcion,
     FondosInsuficientesGarantiaExcepcion,
@@ -109,11 +112,18 @@ aplicacion.add_middleware(
     allow_headers=["*"],
 )
 
+repositorio_base = RepositorioBilleterasPostgres(os.getenv("BD_BILLETERA_URL", ""))
+servicio_billetera = ServicioAplicacionBilletera(repositorio_base)
 
 def obtener_servicio() -> ServicioAplicacionBilletera:
     if "servicio" not in estado_app:
         estado_app["servicio"] = ServicioAplicacionBilletera(RepositorioBilleterasMemoria())
     return estado_app["servicio"]
+
+
+@aplicacion.on_event("startup")
+def inicializar_base_datos() -> None:
+    repositorio_base.inicializar()
 
 
 @aplicacion.get("/salud", tags=["Salud"])

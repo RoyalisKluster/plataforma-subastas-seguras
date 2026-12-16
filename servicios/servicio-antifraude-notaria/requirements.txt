@@ -1,5 +1,6 @@
 fastapi==0.111.0
+pydantic==2.8.2
 uvicorn[standard]==0.30.1
 strawberry-graphql[fastapi]==0.235.2
-pymongo==4.8.0
+pymongo[srv]==4.8.0
 pika==1.3.2

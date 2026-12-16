@@ -7,6 +7,7 @@ import os
 from typing import Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pymongo import MongoClient
 from strawberry.fastapi import GraphQLRouter
 
 from app.aplicacion.servicio_auditoria import (
@@ -84,6 +85,16 @@ aplicacion.add_middleware(
 esquema_gql = crear_esquema_graphql(obtener_servicio)
 enrutador_graphql = GraphQLRouter(esquema_gql)
 aplicacion.include_router(enrutador_graphql, prefix="/graphql", tags=["GraphQL"])
+
+
+@aplicacion.on_event("startup")
+def conectar_mongodb() -> None:
+    cliente_mongo.admin.command("ping")
+
+
+@aplicacion.on_event("shutdown")
+def cerrar_mongodb() -> None:
+    cliente_mongo.close()
 
 
 @aplicacion.get("/salud", tags=["Salud"])

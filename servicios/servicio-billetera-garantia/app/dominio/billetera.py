@@ -209,6 +209,7 @@ class RepositorioBilleterasPuerto(ABC):
         pass
 
     @abstractmethod
+    def actualizar(self, usuario_id: str, operacion: Callable[[Billetera], T]) -> T:
     def registrar_deposito_idempotente(self, usuario_id: str, monto: MontoDecimal, referencia: str) -> Billetera:
         pass
 
