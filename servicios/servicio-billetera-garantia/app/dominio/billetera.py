@@ -6,7 +6,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional, TypeVar
+
+T = TypeVar("T")
 
 
 class FondosInsuficientesGarantiaExcepcion(Exception):
@@ -210,6 +212,9 @@ class RepositorioBilleterasPuerto(ABC):
 
     @abstractmethod
     def actualizar(self, usuario_id: str, operacion: Callable[[Billetera], T]) -> T:
+        pass
+
+    @abstractmethod
     def registrar_deposito_idempotente(self, usuario_id: str, monto: MontoDecimal, referencia: str) -> Billetera:
         pass
 

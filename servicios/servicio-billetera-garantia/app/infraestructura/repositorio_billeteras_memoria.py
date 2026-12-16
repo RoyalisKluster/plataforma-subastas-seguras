@@ -34,6 +34,11 @@ class RepositorioBilleterasMemoria(RepositorioBilleterasPuerto):
         with self._candado:
             self._almacen[billetera.usuario_id] = billetera
 
+    def actualizar(self, usuario_id: str, operacion):
+        with self._candado:
+            billetera = self.obtener_o_crear(usuario_id)
+            return operacion(billetera)
+
     def registrar_deposito_idempotente(
         self, usuario_id: str, monto: MontoDecimal, referencia: str
     ) -> Billetera:

@@ -203,6 +203,20 @@ class RepositorioBilleterasPostgres(RepositorioBilleterasPuerto):
                     monto_liquidado NUMERIC(14, 2) NOT NULL,
                     fecha_liquidacion TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
+                ALTER TABLE retenciones_garantia
+                    ADD COLUMN IF NOT EXISTS monto_puja NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+                ALTER TABLE retenciones_garantia
+                    ADD COLUMN IF NOT EXISTS motivo TEXT NOT NULL DEFAULT 'Migrado desde esquema anterior';
+                ALTER TABLE retenciones_garantia
+                    ADD COLUMN IF NOT EXISTS fecha_actualizacion VARCHAR(64) NOT NULL DEFAULT '';
+                UPDATE retenciones_garantia
+                    SET monto_puja = monto_retenido
+                    WHERE monto_puja = 0.00;
+                UPDATE retenciones_garantia
+                    SET fecha_actualizacion = NOW()::TEXT
+                    WHERE fecha_actualizacion = '';
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_retenciones_garantia_referencia
+                    ON retenciones_garantia(referencia_transaccion);
                 """
             )
             cursor.execute(
@@ -312,6 +326,13 @@ class RepositorioBilleterasPostgres(RepositorioBilleterasPuerto):
     def guardar(self, billetera: Billetera) -> None:
         with self._transaccion() as cursor:
             self._guardar_billetera_con_cursor(cursor, billetera)
+
+    def actualizar(self, usuario_id: str, operacion) -> object:
+        with self._transaccion() as cursor:
+            billetera = self._cargar_billetera_con_cursor(cursor, usuario_id, bloquear=True)
+            resultado = operacion(billetera)
+            self._guardar_billetera_con_cursor(cursor, billetera)
+            return resultado
 
     def registrar_deposito_idempotente(
         self, usuario_id: str, monto: MontoDecimal, referencia: str
