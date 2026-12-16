@@ -28,11 +28,18 @@ export class SubastaNoActivaExcepcion extends Error {
   }
 }
 
+export class SubastaAunNoCerrableExcepcion extends Error {
+  constructor() {
+    super('La subasta aun no alcanza su fecha de cierre.');
+    this.name = 'SubastaAunNoCerrableExcepcion';
+  }
+}
+
 /** Objeto de Valor: Dinero */
 export class Dinero {
   public readonly valor: number;
   constructor(valor: number) {
-    if (valor < 0 || Number.isNaN(valor)) {
+    if (!Number.isFinite(valor) || valor < 0) {
       throw new Error('El monto monetario no puede ser negativo.');
     }
     this.valor = Math.round(valor * 100) / 100;
@@ -49,6 +56,16 @@ export class Puja {
     public readonly origen: OrigenPuja,
     public readonly fechaRegistro: Date
   ) {}
+}
+
+export interface SubastaCerradaAdjudicada {
+  tipoEvento: 'subasta.cerrada.adjudicada';
+  subastaId: string;
+  bienId: string;
+  vendedorId: string;
+  postorId: string;
+  montoFinal: number;
+  retencionId: string;
 }
 
 /** Politica de Dominio: Extension Anti-Francotirador (Anti-Sniping) */
@@ -87,8 +104,11 @@ export class Subasta {
     public readonly precioReserva: Dinero,
     public readonly incrementoMinimo: Dinero,
     private fechaCierre: Date,
-    private estado: EstadoSubasta = 'ACTIVA'
-  ) {}
+    private estado: EstadoSubasta = 'ACTIVA',
+    historialInicial: Puja[] = []
+  ) {
+    this.pujas.push(...historialInicial);
+  }
 
   public obtenerEstado(): EstadoSubasta {
     return this.estado;
@@ -138,6 +158,28 @@ export class Subasta {
     }
   }
 
-  // TODO [Integrante 1]: Implementar metodo `cerrarYAdjudicar()` validando `precioReserva`
-  // y generando el Evento de Dominio `SubastaCerradaAdjudicada`.
+  public cerrarYAdjudicar(instante = new Date()): {
+    adjudicada: boolean;
+    pujaGanadora: Puja | null;
+    eventoDominio: SubastaCerradaAdjudicada | null;
+  } {
+    if (this.estado !== 'ACTIVA') throw new SubastaNoActivaExcepcion(this.estado);
+    if (instante < this.fechaCierre) throw new SubastaAunNoCerrableExcepcion();
+    const lider = this.obtenerPujaLider();
+    this.estado = lider && lider.monto.valor >= this.precioReserva.valor ? 'CERRADA' : 'DESIERTA';
+    const adjudicada = this.estado === 'CERRADA' && lider !== null;
+    return {
+      adjudicada,
+      pujaGanadora: adjudicada ? lider : null,
+      eventoDominio: adjudicada && lider ? {
+        tipoEvento: 'subasta.cerrada.adjudicada',
+        subastaId: this.id,
+        bienId: this.bienId,
+        vendedorId: this.vendedorId,
+        postorId: lider.postorId,
+        montoFinal: lider.monto.valor,
+        retencionId: lider.retencionGarantiaId
+      } : null
+    };
+  }
 }
