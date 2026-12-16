@@ -1,25 +1,28 @@
 package dominio
 
-import "errors"
+import (
+	"errors"
+	"math"
+)
 
 // ============================================================================
 // CAPA DE DOMINIO PURO (GO - DDD + ARQUITECTURA HEXAGONAL)
 // ============================================================================
 
 var (
-	ErrTopeMaximoInvalido    = errors.New("el monto maximo secreto del agente debe ser mayor a cero")
-	ErrIncrementoInvalido    = errors.New("el incremento por paso del agente debe ser mayor a cero")
+	ErrTopeMaximoInvalido      = errors.New("el monto maximo secreto del agente debe ser mayor a cero")
+	ErrIncrementoInvalido      = errors.New("el incremento por paso del agente debe ser mayor a cero")
 	ErrTopePresupuestoSuperado = errors.New("la contrapuja requerida supera el tope maximo configurado por el comprador")
-	ErrAgenteInactivo        = errors.New("el agente de autopuja no se encuentra activo")
+	ErrAgenteInactivo          = errors.New("el agente de autopuja no se encuentra activo")
 )
 
 type EstadoAgente string
 
 const (
-	EstadoAgenteActivo              EstadoAgente = "ACTIVO"
-	EstadoAgentePausadoPorFraude    EstadoAgente = "PAUSADO_POR_FRAUDE"
-	EstadoAgenteAgotadoPresupuesto  EstadoAgente = "TOPE_ALCANZADO"
-	EstadoAgenteCancelado           EstadoAgente = "CANCELADO"
+	EstadoAgenteActivo             EstadoAgente = "ACTIVO"
+	EstadoAgentePausadoPorFraude   EstadoAgente = "PAUSADO_POR_FRAUDE"
+	EstadoAgenteAgotadoPresupuesto EstadoAgente = "TOPE_ALCANZADO"
+	EstadoAgenteCancelado          EstadoAgente = "CANCELADO"
 )
 
 // TopePresupuesto representa un Objeto de Valor inmutable para el techo secreto del comprador.
@@ -29,10 +32,10 @@ type TopePresupuesto struct {
 }
 
 func NuevoTopePresupuesto(montoMaximo float64, incrementoPaso float64) (TopePresupuesto, error) {
-	if montoMaximo <= 0 {
+	if math.IsNaN(montoMaximo) || math.IsInf(montoMaximo, 0) || montoMaximo <= 0 {
 		return TopePresupuesto{}, ErrTopeMaximoInvalido
 	}
-	if incrementoPaso <= 0 {
+	if math.IsNaN(incrementoPaso) || math.IsInf(incrementoPaso, 0) || incrementoPaso <= 0 {
 		return TopePresupuesto{}, ErrIncrementoInvalido
 	}
 	return TopePresupuesto{
@@ -43,14 +46,26 @@ func NuevoTopePresupuesto(montoMaximo float64, incrementoPaso float64) (TopePres
 
 // AgenteAutopuja es la Raiz de Agregado para Proxy Bidding (Opcion C).
 type AgenteAutopuja struct {
-	ID                string       `json:"id"`
-	UsuarioID         string       `json:"usuarioId"`
-	SubastaID         string       `json:"subastaId"`
-	Presupuesto       TopePresupuesto `json:"-"`
-	MontoMaximoSecreto float64     `json:"montoMaximoSecreto"`
-	IncrementoPaso    float64      `json:"incrementoPaso"`
-	Estado            EstadoAgente `json:"estado"`
-	UltimaPujaEmitida float64      `json:"ultimaPujaEmitida"`
+	ID                 string          `json:"id" bson:"_id"`
+	UsuarioID          string          `json:"usuarioId" bson:"usuarioId"`
+	SubastaID          string          `json:"subastaId" bson:"subastaId"`
+	Presupuesto        TopePresupuesto `json:"-" bson:"presupuesto"`
+	MontoMaximoSecreto float64         `json:"montoMaximoSecreto" bson:"montoMaximoSecreto"`
+	IncrementoPaso     float64         `json:"incrementoPaso" bson:"incrementoPaso"`
+	Estado             EstadoAgente    `json:"estado" bson:"estado"`
+	UltimaPujaEmitida  float64         `json:"ultimaPujaEmitida" bson:"ultimaPujaEmitida"`
+}
+
+func (a *AgenteAutopuja) PausarPorFraude() {
+	if a.Estado == EstadoAgenteActivo {
+		a.Estado = EstadoAgentePausadoPorFraude
+	}
+}
+
+func (a *AgenteAutopuja) CancelarPorCierre() {
+	if a.Estado == EstadoAgenteActivo {
+		a.Estado = EstadoAgenteCancelado
+	}
 }
 
 func NuevoAgenteAutopuja(id, usuarioID, subastaID string, tope TopePresupuesto) *AgenteAutopuja {
