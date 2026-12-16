@@ -1,0 +1,203 @@
+services:
+  # ==========================================================================
+  # INFRAESTRUCTURA TRANSVERSAL Y BASES DE DATOS AUTONOMAS (DATABASE PER SERVICE)
+  # Todas las credenciales se inyectan desde el archivo local `.env` (no versionado).
+  # ==========================================================================
+  broker-mensajeria:
+    image: rabbitmq:3.13-management-alpine
+    container_name: broker-mensajeria
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USUARIO:?Defina RABBITMQ_USUARIO en .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_CLAVE:?Defina RABBITMQ_CLAVE en .env}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - volumen_rabbitmq:/var/lib/rabbitmq
+    networks:
+      - red-subastas-microservicios
+
+  bd-catalogo:
+    image: postgres:16-alpine
+    container_name: bd-catalogo
+    environment:
+      POSTGRES_USER: ${BD_CATALOGO_USUARIO:?Defina BD_CATALOGO_USUARIO en .env}
+      POSTGRES_PASSWORD: ${BD_CATALOGO_CLAVE:?Defina BD_CATALOGO_CLAVE en .env}
+      POSTGRES_DB: ${BD_CATALOGO_NOMBRE:-bd_identidad_catalogo}
+    volumes:
+      - volumen_bd_catalogo:/var/lib/postgresql/data
+    networks:
+      - red-subastas-microservicios
+
+  bd-subastas:
+    image: postgres:16-alpine
+    container_name: bd-subastas
+    environment:
+      POSTGRES_USER: ${BD_SUBASTAS_USUARIO:?Defina BD_SUBASTAS_USUARIO en .env}
+      POSTGRES_PASSWORD: ${BD_SUBASTAS_CLAVE:?Defina BD_SUBASTAS_CLAVE en .env}
+      POSTGRES_DB: ${BD_SUBASTAS_NOMBRE:-bd_subastas_pujas}
+    volumes:
+      - volumen_bd_subastas:/var/lib/postgresql/data
+    networks:
+      - red-subastas-microservicios
+
+  cache-subastas:
+    image: redis:7-alpine
+    container_name: cache-subastas
+    networks:
+      - red-subastas-microservicios
+
+  bd-billetera:
+    image: postgres:16-alpine
+    container_name: bd-billetera
+    environment:
+      POSTGRES_USER: ${BD_BILLETERA_USUARIO:?Defina BD_BILLETERA_USUARIO en .env}
+      POSTGRES_PASSWORD: ${BD_BILLETERA_CLAVE:?Defina BD_BILLETERA_CLAVE en .env}
+      POSTGRES_DB: ${BD_BILLETERA_NOMBRE:-bd_billetera_garantia}
+    volumes:
+      - volumen_bd_billetera:/var/lib/postgresql/data
+    networks:
+      - red-subastas-microservicios
+
+  bd-autopujas:
+    image: mongo:7
+    container_name: bd-autopujas
+    volumes:
+      - volumen_bd_autopujas:/data/db
+    networks:
+      - red-subastas-microservicios
+
+  bd-auditoria:
+    image: mongo:7
+    container_name: bd-auditoria
+    volumes:
+      - volumen_bd_auditoria:/data/db
+    networks:
+      - red-subastas-microservicios
+
+  # ==========================================================================
+  # 5 MICROSERVICIOS DE NEGOCIO INDEPENDIENTES (POLIGLOTAS + HEXAGONALES)
+  # ==========================================================================
+  servicio-identidad-catalogo:
+    build: ./servicios/servicio-identidad-catalogo
+    container_name: servicio-identidad-catalogo
+    environment:
+      PUERTO_IDENTIDAD_CATALOGO: ${PUERTO_IDENTIDAD_CATALOGO:-3001}
+      JWT_SECRETO: ${JWT_SECRETO:?Defina JWT_SECRETO en .env}
+      BD_CATALOGO_URL: postgresql://${BD_CATALOGO_USUARIO}:${BD_CATALOGO_CLAVE}@bd-catalogo:5432/${BD_CATALOGO_NOMBRE:-bd_identidad_catalogo}
+      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
+    depends_on:
+      - bd-catalogo
+      - broker-mensajeria
+    networks:
+      - red-subastas-microservicios
+
+  servicio-subastas-pujas:
+    build: ./servicios/servicio-subastas-pujas
+    container_name: servicio-subastas-pujas
+    environment:
+      PUERTO_SUBASTAS_PUJAS: ${PUERTO_SUBASTAS_PUJAS:-3002}
+      BD_SUBASTAS_URL: postgresql://${BD_SUBASTAS_USUARIO}:${BD_SUBASTAS_CLAVE}@bd-subastas:5432/${BD_SUBASTAS_NOMBRE:-bd_subastas_pujas}
+      REDIS_SUBASTAS_URL: redis://cache-subastas:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
+      URL_IDENTIDAD_CATALOGO: http://servicio-identidad-catalogo:${PUERTO_IDENTIDAD_CATALOGO:-3001}
+      URL_BILLETERA_GARANTIA: http://servicio-billetera-garantia:${PUERTO_BILLETERA_GARANTIA:-3003}
+    depends_on:
+      - bd-subastas
+      - cache-subastas
+      - broker-mensajeria
+    networks:
+      - red-subastas-microservicios
+
+  servicio-billetera-garantia:
+    build: ./servicios/servicio-billetera-garantia
+    container_name: servicio-billetera-garantia
+    environment:
+      PUERTO_BILLETERA_GARANTIA: ${PUERTO_BILLETERA_GARANTIA:-3003}
+      BD_BILLETERA_URL: postgresql://${BD_BILLETERA_USUARIO}:${BD_BILLETERA_CLAVE}@bd-billetera:5432/${BD_BILLETERA_NOMBRE:-bd_billetera_garantia}
+      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
+      PORCENTAJE_GARANTIA_DEFECTO: ${PORCENTAJE_GARANTIA_DEFECTO:-0.10}
+    depends_on:
+      - bd-billetera
+      - broker-mensajeria
+    networks:
+      - red-subastas-microservicios
+
+  servicio-autopuja-agentes:
+    build: ./servicios/servicio-autopuja-agentes
+    container_name: servicio-autopuja-agentes
+    environment:
+      PUERTO_AUTOPUJA_AGENTES: ${PUERTO_AUTOPUJA_AGENTES:-3004}
+      BD_AUTOPUJAS_URL: mongodb://bd-autopujas:27017
+      BD_AUTOPUJAS_NOMBRE: ${BD_AUTOPUJAS_NOMBRE:-bd_autopujas_agentes}
+      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
+      URL_SUBASTAS_PUJAS: http://servicio-subastas-pujas:${PUERTO_SUBASTAS_PUJAS:-3002}
+    depends_on:
+      - bd-autopujas
+      - broker-mensajeria
+    networks:
+      - red-subastas-microservicios
+
+  servicio-antifraude-notaria:
+    build: ./servicios/servicio-antifraude-notaria
+    container_name: servicio-antifraude-notaria
+    environment:
+      PUERTO_ANTIFRAUDE_NOTARIA: ${PUERTO_ANTIFRAUDE_NOTARIA:-3005}
+      BD_AUDITORIA_URL: mongodb://bd-auditoria:27017
+      BD_AUDITORIA_NOMBRE: ${BD_AUDITORIA_NOMBRE:-bd_antifraude_notaria}
+      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
+      UMBRAL_RIESGO_CONGELAMIENTO: ${UMBRAL_RIESGO_CONGELAMIENTO:-70}
+    depends_on:
+      - bd-auditoria
+      - broker-mensajeria
+    networks:
+      - red-subastas-microservicios
+
+  # ==========================================================================
+  # PUNTO DE ENTRADA UNICO (API GATEWAY) E INTERFAZ WEB (FRONTEND)
+  # ==========================================================================
+  puerta-enlace-api:
+    build: ./puerta-enlace-api
+    container_name: puerta-enlace-api
+    environment:
+      PUERTO_PUERTA_ENLACE: ${PUERTO_PUERTA_ENLACE:-8080}
+      JWT_SECRETO: ${JWT_SECRETO:?Defina JWT_SECRETO en .env}
+      URL_IDENTIDAD_CATALOGO: http://servicio-identidad-catalogo:${PUERTO_IDENTIDAD_CATALOGO:-3001}
+      URL_SUBASTAS_PUJAS: http://servicio-subastas-pujas:${PUERTO_SUBASTAS_PUJAS:-3002}
+      URL_BILLETERA_GARANTIA: http://servicio-billetera-garantia:${PUERTO_BILLETERA_GARANTIA:-3003}
+      URL_AUTOPUJA_AGENTES: http://servicio-autopuja-agentes:${PUERTO_AUTOPUJA_AGENTES:-3004}
+      URL_ANTIFRAUDE_NOTARIA: http://servicio-antifraude-notaria:${PUERTO_ANTIFRAUDE_NOTARIA:-3005}
+    ports:
+      - "${PUERTO_PUERTA_ENLACE:-8080}:8080"
+    depends_on:
+      - servicio-identidad-catalogo
+      - servicio-subastas-pujas
+      - servicio-billetera-garantia
+      - servicio-autopuja-agentes
+      - servicio-antifraude-notaria
+    networks:
+      - red-subastas-microservicios
+
+  interfaz-web:
+    build: ./interfaz-web
+    container_name: interfaz-web
+    environment:
+      VITE_URL_PUERTA_ENLACE: http://localhost:${PUERTO_PUERTA_ENLACE:-8080}
+    ports:
+      - "${PUERTO_FRONTEND:-5173}:5173"
+    depends_on:
+      - puerta-enlace-api
+    networks:
+      - red-subastas-microservicios
+
+volumes:
+  volumen_rabbitmq:
+  volumen_bd_catalogo:
+  volumen_bd_subastas:
+  volumen_bd_billetera:
+  volumen_bd_autopujas:
+  volumen_bd_auditoria:
+
+networks:
+  red-subastas-microservicios:
+    driver: bridge

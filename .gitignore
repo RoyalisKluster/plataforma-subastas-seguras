@@ -1,0 +1,39 @@
+# Dependencias Node / Frontend
+node_modules/
+dist/
+build/
+.vite/
+
+# Entornos virtuales y caché Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Binarios Go
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Variables de entorno locales
+.env
+.env.local
+.env.*.local
+
+# Volúmenes o datos locales temporales
+datos-locales/
+
+# Sistema operativo e IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

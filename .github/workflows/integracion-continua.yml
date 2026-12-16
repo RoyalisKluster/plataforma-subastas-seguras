@@ -1,0 +1,60 @@
+name: Integracion Continua Microservicios
+
+on:
+  push:
+    branches: [ main, "rama/**" ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validar-servicios-typescript:
+    name: Compilar Puerta de Enlace, MS-1, MS-2 y Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Compilar Puerta de Enlace API
+        working-directory: ./puerta-enlace-api
+        run: npm install && npm run compilar
+      - name: Compilar Servicio Identidad y Catalogo (MS-1)
+        working-directory: ./servicios/servicio-identidad-catalogo
+        run: npm install && npm run compilar
+      - name: Compilar Servicio Subastas y Pujas (MS-2)
+        working-directory: ./servicios/servicio-subastas-pujas
+        run: npm install && npm run compilar
+      - name: Compilar Interfaz Web (Frontend)
+        working-directory: ./interfaz-web
+        run: npm install && npm run compilar
+
+  validar-servicios-python:
+    name: Validar Sintaxis y Dominios Python (MS-3 y MS-5)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verificar MS-3 Billetera y Garantia
+        working-directory: ./servicios/servicio-billetera-garantia
+        run: |
+          pip install -r requirements.txt
+          python -m compileall app
+      - name: Verificar MS-5 Antifraude y Notaria GraphQL
+        working-directory: ./servicios/servicio-antifraude-notaria
+        run: |
+          pip install -r requirements.txt
+          python -m compileall app
+
+  validar-servicio-go:
+    name: Compilar MS-4 Autopuja en Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Compilar Binario Autopuja Agentes
+        working-directory: ./servicios/servicio-autopuja-agentes
+        run: go build ./cmd/servidor/principal.go

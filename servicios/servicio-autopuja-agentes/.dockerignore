@@ -1,0 +1,11 @@
+bin
+binario-autopuja
+*.exe
+*.test
+*.out
+.env
+.env.*
+*.log
+.git
+.gitignore
+Dockerfile

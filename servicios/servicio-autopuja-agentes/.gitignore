@@ -1,0 +1,14 @@
+bin/
+binario-autopuja
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+vendor/
+.env
+.env.*
+!.env.example
+*.log
