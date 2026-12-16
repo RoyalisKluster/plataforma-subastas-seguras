@@ -1,46 +1,14 @@
 """
 CAPA DE INFRAESTRUCTURA: ADAPTADORES FASTAPI (OPENAPI) Y REPOSITORIO BASE
 """
-from decimal import Decimal
-from typing import Dict, Optional
+import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from app.dominio.billetera import (
-    Billetera,
-    FondosInsuficientesGarantiaExcepcion,
-    MontoMonetarioInvalidoExcepcion,
-    RepositorioBilleterasPuerto,
-)
+from app.dominio.billetera import FondosInsuficientesGarantiaExcepcion, MontoMonetarioInvalidoExcepcion
 from app.aplicacion.servicio_billetera import ServicioAplicacionBilletera
-
-
-class RepositorioBilleterasMemoriaBase(RepositorioBilleterasPuerto):
-    """
-    Adaptador secundario inicial para el Proyecto Base.
-    TODO [Integrante 2]: Implementar `RepositorioBilleterasPostgres` con transacciones ACID
-    usando `BD_BILLETERA_URL` y consumidor RabbitMQ en segundo plano con `pika`.
-    """
-
-    def __init__(self) -> None:
-        self._almacen: Dict[str, Billetera] = {
-            "usr-comprador-01": Billetera(usuario_id="usr-comprador-01", saldo_total=Decimal("1200.00"))
-        }
-
-    def obtener_o_crear(self, usuario_id: str) -> Billetera:
-        if usuario_id not in self._almacen:
-            self._almacen[usuario_id] = Billetera(usuario_id=usuario_id, saldo_total=Decimal("0.00"))
-        return self._almacen[usuario_id]
-
-    def guardar(self, billetera: Billetera) -> None:
-        self._almacen[billetera.usuario_id] = billetera
-
-    def buscar_por_retencion(self, retencion_id: str) -> Optional[Billetera]:
-        for billetera in self._almacen.values():
-            if retencion_id in billetera.retenciones:
-                return billetera
-        return None
+from app.infraestructura.repositorio_billeteras_postgres import RepositorioBilleterasPostgres
 
 
 class SolicitudDeposito(BaseModel):
@@ -68,8 +36,13 @@ aplicacion.add_middleware(
     allow_headers=["*"],
 )
 
-repositorio_base = RepositorioBilleterasMemoriaBase()
+repositorio_base = RepositorioBilleterasPostgres(os.getenv("BD_BILLETERA_URL", ""))
 servicio_billetera = ServicioAplicacionBilletera(repositorio_base)
+
+
+@aplicacion.on_event("startup")
+def inicializar_base_datos() -> None:
+    repositorio_base.inicializar()
 
 
 @aplicacion.get("/salud", tags=["Salud"])

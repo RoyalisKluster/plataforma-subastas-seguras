@@ -26,11 +26,11 @@ Todo el tráfico de la `interfaz-web` ingresa exclusivamente a través de `puert
 | Componente | Tecnología / Lenguaje | Persistencia Propia | Responsabilidad de Dominio |
 | :--- | :--- | :--- | :--- |
 | **`puerta-enlace-api`** | Node.js + Express (TS) | *Stateless* | Punto único de entrada, enrutamiento `/api/v1` y `/graphql`, JWT, *Rate Limiting* y registro de tráfico. |
-| **MS-1: `servicio-identidad-catalogo`** | TypeScript + **NestJS** | **PostgreSQL** (`bd-catalogo`) | Gestión de usuarios, autenticación JWT y catálogo/estados de bienes físicos. |
-| **MS-2: `servicio-subastas-pujas`** | TypeScript + **Node.js** | **PostgreSQL** (`bd-subastas`) + **Redis** | *Core Domain*: Agregado `Subasta`, validación de incrementos, política *Anti-Sniping* y coordinación Saga. |
-| **MS-3: `servicio-billetera-garantia`** | **Python** + **FastAPI** | **PostgreSQL** (`bd-billetera`) | Billetera virtual con precisión decimal, retención *Escrow*, compensaciones Saga y OpenAPI. |
-| **MS-4: `servicio-autopuja-agentes`** | **Go (Golang)** | **MongoDB** (`bd-autopujas`) | Agentes reactivos de *Proxy Auto-Bidding* impulsados por eventos de RabbitMQ. |
-| **MS-5: `servicio-antifraude-notaria`** | **Python** + **FastAPI** + **GraphQL** | **MongoDB** (`bd-auditoria`) | Heurísticas contra *Shill Bidding* y cadena notarial de hashes SHA-256 consultable por REST y GraphQL. |
+| **MS-1: `servicio-identidad-catalogo`** | TypeScript + **NestJS** | **PostgreSQL en NEON** | Gestión de usuarios, autenticación JWT y catálogo/estados de bienes físicos. |
+| **MS-2: `servicio-subastas-pujas`** | TypeScript + **Node.js** | **PostgreSQL en Supabase** + **Redis** | *Core Domain*: Agregado `Subasta`, validación de incrementos, política *Anti-Sniping* y coordinación Saga. |
+| **MS-3: `servicio-billetera-garantia`** | **Python** + **FastAPI** | **PostgreSQL en Aiven** | Billetera virtual con precisión decimal, retención *Escrow*, compensaciones Saga y OpenAPI. |
+| **MS-4: `servicio-autopuja-agentes`** | **Go (Golang)** | **MongoDB Atlas** (`bd_autopujas_agentes`) | Agentes reactivos de *Proxy Auto-Bidding* impulsados por eventos de RabbitMQ. |
+| **MS-5: `servicio-antifraude-notaria`** | **Python** + **FastAPI** + **GraphQL** | **MongoDB Atlas** (`bd_antifraude_notaria`) | Heurísticas contra *Shill Bidding* y cadena notarial de hashes SHA-256 consultable por REST y GraphQL. |
 | **`interfaz-web`** | **React 18** + TypeScript + Vite | — | Interfaz modular de usuario conectada a la Puerta de Enlace API. |
 | **`broker-mensajeria`** | **RabbitMQ 3** | Volumen persistente | Bus de eventos asíncronos entre contextos delimitados. |
 
@@ -53,6 +53,10 @@ Cada microservicio aísla sus reglas de negocio en tres capas concéntricas:
    ```bash
    cp .env.example .env
    ```
+   Configure `BD_CATALOGO_URL` con la cadena de conexión PostgreSQL de NEON para MS-1.
+   Configure `BD_SUBASTAS_URL` con la cadena PostgreSQL de Supabase para MS-2; la plantilla `.env.example` no incluye credenciales.
+   Configure `BD_AUTOPUJAS_URL` y `BD_AUDITORIA_URL` con las URI de MongoDB Atlas; MS-4 y MS-5 usan bases independientes indicadas por sus variables `*_NOMBRE`.
+   Configure `BD_BILLETERA_URL` con la cadena PostgreSQL de Aiven para MS-3.
 2. Construir las imágenes y levantar todos los contenedores en segundo plano:
    ```bash
    docker compose up --build -d

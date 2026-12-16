@@ -2,59 +2,25 @@
 PUNTO DE ARRANQUE DEL SERVICIO ANTIFRAUDE Y NOTARIA CRIPTOGRAFICA (MS-5)
 Expone tanto API RESTful OpenAPI como GraphQL (/graphql).
 """
-from typing import Dict, List, Optional
+import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pymongo import MongoClient
 from strawberry.fastapi import GraphQLRouter
 
-from app.dominio.notaria_antifraude import (
-    AlertaFraudeDominio,
-    CadenaNotarialSubasta,
-    RepositorioAuditoriaPuerto,
-)
 from app.aplicacion.servicio_auditoria import ServicioAplicacionAuditoria
+from app.infraestructura.repositorio_auditoria_mongo import RepositorioAuditoriaMongo
 from app.infraestructura.esquema_graphql import crear_esquema_graphql
 
 
-class RepositorioAuditoriaMemoriaBase(RepositorioAuditoriaPuerto):
-    """
-    Adaptador secundario inicial con datos semilla verificables para el Proyecto Base.
-    TODO [Integrante 2]: Implementar `RepositorioAuditoriaMongo` con `pymongo` contra `BD_AUDITORIA_URL`
-    y el trabajador RabbitMQ para ingesta de pujas y emision de alertas de congelamiento.
-    """
+url_mongo = os.getenv("BD_AUDITORIA_URL")
+nombre_bd = os.getenv("BD_AUDITORIA_NOMBRE")
+if not url_mongo or not nombre_bd:
+    raise RuntimeError("BD_AUDITORIA_URL y BD_AUDITORIA_NOMBRE son obligatorias.")
 
-    def __init__(self) -> None:
-        cadena_demo = CadenaNotarialSubasta(subasta_id="sub-demo-01", bien_id="bien-demo-01")
-        cadena_demo.agregar_eslabon("APERTURA_SUBASTA", None, 450.00, "2026-12-15T22:00:00Z")
-        cadena_demo.agregar_eslabon("PUJA_REGISTRADA", "usr-comprador-01", 475.00, "2026-12-15T22:10:00Z")
-        self._cadenas: Dict[str, CadenaNotarialSubasta] = {"sub-demo-01": cadena_demo}
-        self._alertas: List[AlertaFraudeDominio] = [
-            AlertaFraudeDominio(
-                alerta_id="alr-demo-01",
-                subasta_id="sub-demo-01",
-                postor_sospechoso_id="usr-complice-99",
-                vendedor_id="usr-vendedor-01",
-                puntaje_riesgo=85,
-                reglas_activadas=[
-                    "COINCIDENCIA_HUELLA_DISPOSITIVO_VENDEDOR",
-                    "RAFAGA_ARTIFICIAL_DE_PUJAS",
-                ],
-                subasta_congelada=False,
-                fecha_deteccion="2026-12-15T22:15:00Z",
-            )
-        ]
-
-    def obtener_cadena(self, subasta_id: str) -> Optional[CadenaNotarialSubasta]:
-        return self._cadenas.get(subasta_id)
-
-    def guardar_cadena(self, cadena: CadenaNotarialSubasta) -> None:
-        self._cadenas[cadena.subasta_id] = cadena
-
-    def listar_alertas(self) -> List[AlertaFraudeDominio]:
-        return list(self._alertas)
-
-    def guardar_alerta(self, alerta: AlertaFraudeDominio) -> None:
-        self._alertas.append(alerta)
+cliente_mongo = MongoClient(url_mongo, serverSelectionTimeoutMS=10000)
+repositorio_base = RepositorioAuditoriaMongo(cliente_mongo, nombre_bd)
+servicio_auditoria = ServicioAplicacionAuditoria(repositorio_base)
 
 
 aplicacion = FastAPI(
@@ -70,12 +36,19 @@ aplicacion.add_middleware(
     allow_headers=["*"],
 )
 
-repositorio_base = RepositorioAuditoriaMemoriaBase()
-servicio_auditoria = ServicioAplicacionAuditoria(repositorio_base)
-
 esquema_gql = crear_esquema_graphql(servicio_auditoria)
 enrutador_graphql = GraphQLRouter(esquema_gql)
 aplicacion.include_router(enrutador_graphql, prefix="/graphql", tags=["GraphQL"])
+
+
+@aplicacion.on_event("startup")
+def conectar_mongodb() -> None:
+    cliente_mongo.admin.command("ping")
+
+
+@aplicacion.on_event("shutdown")
+def cerrar_mongodb() -> None:
+    cliente_mongo.close()
 
 
 @aplicacion.get("/salud", tags=["Salud"])

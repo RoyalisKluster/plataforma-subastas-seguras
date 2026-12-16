@@ -13,24 +13,25 @@ class ServicioAplicacionBilletera:
         return self.repositorio.obtener_o_crear(usuario_id)
 
     def depositar(self, usuario_id: str, monto: float) -> Billetera:
-        billetera = self.repositorio.obtener_o_crear(usuario_id)
-        billetera.depositar_fondos(MontoDecimal(monto))
-        self.repositorio.guardar(billetera)
-        return billetera
+        def depositar_en_billetera(billetera: Billetera) -> Billetera:
+            billetera.depositar_fondos(MontoDecimal(monto))
+            return billetera
+
+        return self.repositorio.actualizar(usuario_id, depositar_en_billetera)
 
     def retener_garantia_puja(
         self, usuario_id: str, subasta_id: str, monto_puja: float, referencia: str
     ) -> RetencionGarantia:
-        billetera = self.repositorio.obtener_o_crear(usuario_id)
-        retencion_id = f"ret-{uuid.uuid4().hex[:10]}"
-        retencion = billetera.retener_garantia(
-            retencion_id=retencion_id,
-            subasta_id=subasta_id,
-            monto_puja=MontoDecimal(monto_puja),
-            referencia_transaccion=referencia,
-        )
-        self.repositorio.guardar(billetera)
-        return retencion
+        def retener_en_billetera(billetera: Billetera) -> RetencionGarantia:
+            retencion_id = f"ret-{uuid.uuid4().hex[:10]}"
+            return billetera.retener_garantia(
+                retencion_id=retencion_id,
+                subasta_id=subasta_id,
+                monto_puja=MontoDecimal(monto_puja),
+                referencia_transaccion=referencia,
+            )
+
+        return self.repositorio.actualizar(usuario_id, retener_en_billetera)
 
     # TODO [Integrante 2]: Implementar casos de uso completos:
     # 1. `compensar_retencion_saga(retencion_id, motivo)` con idempotencia por `referencia_transaccion`.

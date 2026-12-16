@@ -5,7 +5,9 @@ Sin dependencias de FastAPI, HTTP ni controladores SQL.
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Dict, Optional
+from typing import Callable, Dict, Optional, TypeVar
+
+T = TypeVar("T")
 
 
 class FondosInsuficientesGarantiaExcepcion(Exception):
@@ -114,6 +116,10 @@ class RepositorioBilleterasPuerto(ABC):
 
     @abstractmethod
     def guardar(self, billetera: Billetera) -> None:
+        pass
+
+    @abstractmethod
+    def actualizar(self, usuario_id: str, operacion: Callable[[Billetera], T]) -> T:
         pass
 
     @abstractmethod
