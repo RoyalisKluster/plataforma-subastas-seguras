@@ -14,6 +14,12 @@ services:
       - "15672:15672"
     volumes:
       - volumen_rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     networks:
       - red-subastas-microservicios
 
@@ -35,7 +41,8 @@ services:
       BD_CATALOGO_URL: ${BD_CATALOGO_URL:?Defina BD_CATALOGO_URL en .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
     depends_on:
-      - broker-mensajeria
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 
@@ -50,8 +57,10 @@ services:
       URL_IDENTIDAD_CATALOGO: http://servicio-identidad-catalogo:${PUERTO_IDENTIDAD_CATALOGO:-3001}
       URL_BILLETERA_GARANTIA: http://servicio-billetera-garantia:${PUERTO_BILLETERA_GARANTIA:-3003}
     depends_on:
-      - cache-subastas
-      - broker-mensajeria
+      cache-subastas:
+        condition: service_started
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 
@@ -64,7 +73,8 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
       PORCENTAJE_GARANTIA_DEFECTO: ${PORCENTAJE_GARANTIA_DEFECTO:-0.10}
     depends_on:
-      - broker-mensajeria
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 
@@ -78,7 +88,8 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
       URL_SUBASTAS_PUJAS: http://servicio-subastas-pujas:${PUERTO_SUBASTAS_PUJAS:-3002}
     depends_on:
-      - broker-mensajeria
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 

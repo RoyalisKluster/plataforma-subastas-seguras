@@ -47,34 +47,38 @@ const URL_BILLETERA_GARANTIA = process.env.URL_BILLETERA_GARANTIA || 'http://ser
 const URL_AUTOPUJA_AGENTES = process.env.URL_AUTOPUJA_AGENTES || 'http://servicio-autopuja-agentes:3004';
 const URL_ANTIFRAUDE_NOTARIA = process.env.URL_ANTIFRAUDE_NOTARIA || 'http://servicio-antifraude-notaria:3005';
 
+const coincideRuta = (pathname: string, prefijos: string[]): boolean => {
+  const ruta = pathname.split('?')[0];
+  return prefijos.some((prefijo) => ruta === prefijo || ruta.startsWith(`${prefijo}/`));
+};
+
 // Enrutamiento centralizado hacia los microservicios (API Gateway Pattern)
-// Se usa pathFilter en raiz para preservar intacto el prefijo /api/v1/...
 aplicacion.use(createProxyMiddleware({
-  pathFilter: ['/api/v1/autenticacion/**', '/api/v1/autenticacion', '/api/v1/usuarios/**', '/api/v1/usuarios', '/api/v1/bienes/**', '/api/v1/bienes'],
+  pathFilter: (pathname) => coincideRuta(pathname, ['/api/v1/autenticacion', '/api/v1/usuarios', '/api/v1/bienes']),
   target: URL_IDENTIDAD_CATALOGO,
   changeOrigin: true
 }));
 
 aplicacion.use(createProxyMiddleware({
-  pathFilter: ['/api/v1/subastas/**', '/api/v1/subastas'],
+  pathFilter: (pathname) => coincideRuta(pathname, ['/api/v1/subastas']),
   target: URL_SUBASTAS_PUJAS,
   changeOrigin: true
 }));
 
 aplicacion.use(createProxyMiddleware({
-  pathFilter: ['/api/v1/billeteras/**', '/api/v1/billeteras', '/api/v1/garantias/**', '/api/v1/garantias'],
+  pathFilter: (pathname) => coincideRuta(pathname, ['/api/v1/billeteras', '/api/v1/garantias']),
   target: URL_BILLETERA_GARANTIA,
   changeOrigin: true
 }));
 
 aplicacion.use(createProxyMiddleware({
-  pathFilter: ['/api/v1/autopujas/**', '/api/v1/autopujas'],
+  pathFilter: (pathname) => coincideRuta(pathname, ['/api/v1/autopujas']),
   target: URL_AUTOPUJA_AGENTES,
   changeOrigin: true
 }));
 
 aplicacion.use(createProxyMiddleware({
-  pathFilter: ['/api/v1/auditoria/**', '/api/v1/auditoria', '/graphql/**', '/graphql'],
+  pathFilter: (pathname) => coincideRuta(pathname, ['/api/v1/auditoria', '/graphql']),
   target: URL_ANTIFRAUDE_NOTARIA,
   changeOrigin: true
 }));

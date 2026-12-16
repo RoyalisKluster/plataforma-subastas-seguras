@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { consultarApiRest } from '../../compartido/clienteApi';
+import { Icono } from '../../compartido/Icono';
 
 interface SubastaResumen {
   id: string;
@@ -38,6 +39,7 @@ export function VistaSalaSubastas() {
   const [ahora, establecerAhora] = useState(Date.now());
   const [error, establecerError] = useState('');
   const [mensaje, establecerMensaje] = useState('');
+  const [mostrarFormulario, establecerMostrarFormulario] = useState(false);
 
   async function cargarSubastas() {
     const lista = await consultarApiRest<SubastaResumen[]>('/api/v1/subastas');
@@ -76,6 +78,7 @@ export function VistaSalaSubastas() {
         })
       });
       formulario.reset();
+      establecerMostrarFormulario(false);
       establecerMensaje('Subasta creada correctamente.');
       await cargarSubastas();
     } catch (e) {
@@ -127,66 +130,92 @@ export function VistaSalaSubastas() {
     }
   }
 
+  const subastasActivas = subastas.filter((subasta) => subasta.estado === 'ACTIVA');
+  const subastasFinalizadas = subastas.length - subastasActivas.length;
+
   return (
     <section>
-      <h2>Sala de Subastas y Agentes de Autopuja</h2>
-      <p>Las pujas en los ultimos 30 segundos extienden el cierre automaticamente otros 30 segundos.</p>
-      {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
-      {mensaje && <p role="status">{mensaje}</p>}
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">Pujas en curso · MS-02</div>
+          <h1 className="page-title">Sala de subastas</h1>
+          <p className="page-description">Seguimiento en vivo de ofertas, cierres y agentes de puja automática.</p>
+        </div>
+        {usuario && <button className="button accent" type="button" onClick={() => establecerMostrarFormulario(!mostrarFormulario)}>{mostrarFormulario ? 'Cancelar' : '＋ Crear subasta'}</button>}
+      </div>
 
-      {usuario && (
-        <form onSubmit={crearSubasta}>
-          <h3>Crear subasta para un bien publicado</h3>
-          <label>ID del bien <input name="bienId" required /></label>{' '}
-          <label>Titulo <input name="tituloBien" required maxLength={120} /></label>{' '}
-          <label>Precio base
-            <input name="precioBase" type="number" min="0.01" step="0.01" required />
-          </label>{' '}
-          <label>Precio de reserva
-            <input name="precioReserva" type="number" min="0.01" step="0.01" required />
-          </label>{' '}
-          <label>Incremento minimo
-            <input name="incrementoMinimo" type="number" min="0.01" step="0.01" required />
-          </label>{' '}
-          <label>Cierre <input name="fechaCierre" type="datetime-local" required /></label>{' '}
-          <button type="submit">Crear subasta</button>
-        </form>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {mensaje && <p className="notice" role="status">{mensaje}</p>}
+
+      <div className="metrics-row">
+        <div className="metric"><span className="metric-label">Subastas activas</span><div className="metric-value">{subastasActivas.length.toString().padStart(2, '0')}</div><span className="metric-note">Actualización automática cada 3 s</span><span className="metric-mark"><span className="sidebar-dot" /></span></div>
+        <div className="metric"><span className="metric-label">En seguimiento</span><div className="metric-value">{subastas.length.toString().padStart(2, '0')}</div><span className="metric-note">Subastas registradas</span></div>
+        <div className="metric"><span className="metric-label">Cerradas / pausadas</span><div className="metric-value">{subastasFinalizadas.toString().padStart(2, '0')}</div><span className="metric-note">Fuera de puja activa</span></div>
+      </div>
+
+      {mostrarFormulario && usuario && (
+        <section className="panel create-auction-panel">
+          <div className="panel-header"><div><h2 className="section-title">Nueva subasta</h2><p className="section-subtitle">Vincula un bien publicado y define sus condiciones.</p></div><span className="badge">PUBLICACIÓN</span></div>
+          <div className="panel-body">
+            <form onSubmit={crearSubasta}>
+              <div className="form-grid">
+                <label className="field">ID del bien<input name="bienId" placeholder="ID del catálogo" required /></label>
+                <label className="field">Título visible<input name="tituloBien" placeholder="Nombre de la pieza" required maxLength={120} /></label>
+                <label className="field">Precio base<input name="precioBase" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
+                <label className="field">Precio de reserva<input name="precioReserva" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
+                <label className="field">Incremento mínimo<input name="incrementoMinimo" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
+                <label className="field">Fecha y hora de cierre<input name="fechaCierre" type="datetime-local" required /></label>
+              </div>
+              <div className="form-actions"><button className="button" type="submit">Publicar subasta <Icono nombre="flecha" width={15} height={15} /></button></div>
+            </form>
+          </div>
+        </section>
       )}
 
-      <h3>Subastas activas</h3>
-      {subastas.length === 0 ? <p>No hay subastas disponibles.</p> : (
-        <ul>
+      <div className="section-toolbar">
+        <div><h2 className="section-title">Subastas en sala</h2><p className="section-subtitle">Los últimos 30 segundos activan una extensión automática de 30 segundos.</p></div>
+        <span className="status-line"><span className="sidebar-dot" /> Refresco automático</span>
+      </div>
+      {subastas.length === 0 ? (
+        <div className="panel empty-state"><div><Icono nombre="subastas" width={27} height={27} /><strong>Aún no hay lotes en sala</strong><p>Las nuevas subastas aparecerán aquí al publicarse.</p></div></div>
+      ) : (
+        <div className="auction-grid">
           {subastas.map((subasta) => {
             const minInicial = subasta.pujaActual === null ? subasta.precioBase : subasta.pujaActual + subasta.incrementoMinimo;
+            const activa = subasta.estado === 'ACTIVA';
             return (
-              <li key={subasta.id} style={{ marginBottom: '1.5rem' }}>
-                <strong>{subasta.tituloBien}</strong> — Base: ${subasta.precioBase} | Puja actual:{' '}
-                {subasta.pujaActual === null ? 'Sin pujas' : `$${subasta.pujaActual}`} | Cierre en:{' '}
-                <time>{tiempoRestante(subasta.fechaCierre, ahora)}</time> | Estado: <code>{subasta.estado}</code>
-                {usuario && subasta.estado === 'ACTIVA' && <>
-                  <form onSubmit={(evento) => realizarPuja(evento, subasta)}>
-                    <label>Tu puja (minimo ${minInicial.toFixed(2)})
-                      <input name="monto" type="number" min={minInicial} step="0.01" required />
-                    </label>{' '}
-                    <button type="submit">Pujar</button>
-                  </form>
-                  <details>
-                    <summary>Configurar agente de autopuja</summary>
-                    <form onSubmit={(evento) => configurarAutopuja(evento, subasta)}>
-                      <label>Tope maximo secreto
-                        <input name="montoMaximoSecreto" type="number" min={minInicial} step="0.01" required />
-                      </label>{' '}
-                      <label>Incremento por paso
-                        <input name="incrementoPaso" type="number" min="0.01" step="0.01" required />
-                      </label>{' '}
-                      <button type="submit">Guardar agente</button>
-                    </form>
-                  </details>
-                </>}
-              </li>
+              <article className="auction-card" key={subasta.id}>
+                <div className="auction-card-top">
+                  <div><div className="auction-kicker">LOTE · {subasta.id.slice(0, 8)}</div><h3 className="auction-name">{subasta.tituloBien}</h3></div>
+                  <span className={`badge ${activa ? '' : 'neutral'}`}>{subasta.estado}</span>
+                </div>
+                <div className="auction-data">
+                  <div><span>Puja actual</span><strong>{subasta.pujaActual === null ? 'Sin ofertas' : `$${subasta.pujaActual.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`}</strong></div>
+                  <div><span>Precio base</span><strong>${subasta.precioBase.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong></div>
+                </div>
+                <div className="auction-actions">
+                  {usuario && activa ? (
+                    <>
+                      <form onSubmit={(evento) => realizarPuja(evento, subasta)}>
+                        <label className="field">Tu oferta · mínimo ${minInicial.toFixed(2)}<input name="monto" type="number" min={minInicial} step="0.01" placeholder={minInicial.toFixed(2)} required /></label>
+                        <button className="button" type="submit">Pujar <Icono nombre="flecha" width={14} height={14} /></button>
+                      </form>
+                      <details className="proxy-details">
+                        <summary>Configurar autopuja</summary>
+                        <form className="form-grid proxy-form" onSubmit={(evento) => configurarAutopuja(evento, subasta)}>
+                          <label className="field">Tope secreto<input name="montoMaximoSecreto" type="number" min={minInicial} step="0.01" required /></label>
+                          <label className="field">Incremento por paso<input name="incrementoPaso" type="number" min="0.01" step="0.01" required /></label>
+                          <button className="button secondary small" type="submit">Guardar agente</button>
+                        </form>
+                      </details>
+                    </>
+                  ) : <div className="auction-foot"><span>Vendedor · {subasta.vendedorId}</span><span>Solo lectura</span></div>}
+                  <div className="auction-foot"><span>Cierre</span><time className="timer"><Icono nombre="reloj" width={14} height={14} /> {tiempoRestante(subasta.fechaCierre, ahora)}</time></div>
+                </div>
+              </article>
             );
           })}
-        </ul>
+        </div>
       )}
     </section>
   );
