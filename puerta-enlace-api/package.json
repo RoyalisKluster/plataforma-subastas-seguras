@@ -6,6 +6,7 @@
   "scripts": {
     "desarrollo": "ts-node-dev --respawn --transpile-only src/servidor.ts",
     "compilar": "tsc",
+    "test": "npm run compilar && node --test test/pasarela.test.cjs",
     "iniciar": "node dist/servidor.js"
   },
   "dependencies": {
