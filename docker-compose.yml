@@ -1,11 +1,12 @@
 services:
   # ==========================================================================
-  # INFRAESTRUCTURA TRANSVERSAL (MENSAJERIA Y CACHE DE CONCURRENCIA)
+  # NIVEL 1: INFRAESTRUCTURA TRANSVERSAL (MENSAJERIA Y CACHE DE CONCURRENCIA)
   # Todas las credenciales se inyectan desde el archivo local `.env`.
   # ==========================================================================
   broker-mensajeria:
     image: rabbitmq:3.13-management-alpine
     container_name: broker-mensajeria
+    restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USUARIO:?Defina RABBITMQ_USUARIO en .env}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_CLAVE:?Defina RABBITMQ_CLAVE en .env}
@@ -26,15 +27,23 @@ services:
   cache-subastas:
     image: redis:7-alpine
     container_name: cache-subastas
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     networks:
       - red-subastas-microservicios
 
   # ==========================================================================
-  # 6 MICROSERVICIOS INDEPENDIENTES DE RESPONSABILIDAD UNICA
+  # NIVEL 2: MICROSERVICIOS BASE (SIN DEPENDENCIAS HTTP DE OTROS SERVICIOS)
   # ==========================================================================
   servicio-catalogo:
     build: ./servicios/servicio-catalogo
     container_name: servicio-catalogo
+    restart: unless-stopped
     environment:
       PUERTO_CATALOGO: ${PUERTO_CATALOGO:-3001}
       BD_CATALOGO_URL: ${BD_CATALOGO_URL:?Defina BD_CATALOGO_URL en .env}
@@ -42,30 +51,19 @@ services:
     depends_on:
       broker-mensajeria:
         condition: service_healthy
-    networks:
-      - red-subastas-microservicios
-
-  servicio-subastas:
-    build: ./servicios/servicio-subastas
-    container_name: servicio-subastas
-    environment:
-      PUERTO_SUBASTAS: ${PUERTO_SUBASTAS:-3002}
-      BD_SUBASTAS_URL: ${BD_SUBASTAS_URL:?Defina BD_SUBASTAS_URL en .env}
-      REDIS_SUBASTAS_URL: redis://cache-subastas:6379
-      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
-      URL_CATALOGO: http://servicio-catalogo:${PUERTO_CATALOGO:-3001}
-      URL_BILLETERA: http://servicio-billetera:${PUERTO_BILLETERA:-3003}
-    depends_on:
-      cache-subastas:
-        condition: service_started
-      broker-mensajeria:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/salud').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     networks:
       - red-subastas-microservicios
 
   servicio-billetera:
     build: ./servicios/servicio-billetera
     container_name: servicio-billetera
+    restart: unless-stopped
     environment:
       PUERTO_BILLETERA: ${PUERTO_BILLETERA:-3003}
       BD_BILLETERA_URL: ${BD_BILLETERA_URL:?Defina BD_BILLETERA_URL en .env}
@@ -74,27 +72,19 @@ services:
     depends_on:
       broker-mensajeria:
         condition: service_healthy
-    networks:
-      - red-subastas-microservicios
-
-  servicio-autopuja:
-    build: ./servicios/servicio-autopuja
-    container_name: servicio-autopuja
-    environment:
-      PUERTO_AUTOPUJA: ${PUERTO_AUTOPUJA:-3004}
-      BD_AUTOPUJAS_URL: ${BD_AUTOPUJAS_URL:?Defina BD_AUTOPUJAS_URL en .env}
-      BD_AUTOPUJAS_NOMBRE: ${BD_AUTOPUJAS_NOMBRE:-bd_autopujas_agentes}
-      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
-      URL_SUBASTAS_PUJAS: http://servicio-subastas:${PUERTO_SUBASTAS:-3002}
-    depends_on:
-      broker-mensajeria:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3003/salud', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     networks:
       - red-subastas-microservicios
 
   servicio-antifraude:
     build: ./servicios/servicio-antifraude
     container_name: servicio-antifraude
+    restart: unless-stopped
     environment:
       PUERTO_ANTIFRAUDE: ${PUERTO_ANTIFRAUDE:-3005}
       BD_ANTIFRAUDE_URL: ${BD_ANTIFRAUDE_URL:?Defina BD_ANTIFRAUDE_URL en .env}
@@ -104,12 +94,19 @@ services:
     depends_on:
       broker-mensajeria:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3005/salud', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     networks:
       - red-subastas-microservicios
 
   servicio-notaria:
     build: ./servicios/servicio-notaria
     container_name: servicio-notaria
+    restart: unless-stopped
     environment:
       PUERTO_NOTARIA: ${PUERTO_NOTARIA:-3006}
       BD_NOTARIA_URL: ${BD_NOTARIA_URL:?Defina BD_NOTARIA_URL en .env}
@@ -118,15 +115,78 @@ services:
     depends_on:
       broker-mensajeria:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3006/salud', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     networks:
       - red-subastas-microservicios
 
   # ==========================================================================
-  # PUNTO DE ENTRADA UNICO: API GATEWAY (CON AUTENTICACION JWT CENTRALIZADA)
+  # NIVEL 3: MICROSERVICIOS COORDINADORES (DEPENDEN DE SERVICIOS DE NIVEL 2)
+  # ==========================================================================
+  servicio-subastas:
+    build: ./servicios/servicio-subastas
+    container_name: servicio-subastas
+    restart: unless-stopped
+    environment:
+      PUERTO_SUBASTAS: ${PUERTO_SUBASTAS:-3002}
+      BD_SUBASTAS_URL: ${BD_SUBASTAS_URL:?Defina BD_SUBASTAS_URL en .env}
+      REDIS_SUBASTAS_URL: redis://cache-subastas:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
+      URL_CATALOGO: http://servicio-catalogo:${PUERTO_CATALOGO:-3001}
+      URL_BILLETERA: http://servicio-billetera:${PUERTO_BILLETERA:-3003}
+    depends_on:
+      broker-mensajeria:
+        condition: service_healthy
+      cache-subastas:
+        condition: service_healthy
+      servicio-catalogo:
+        condition: service_healthy
+      servicio-billetera:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/salud').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    networks:
+      - red-subastas-microservicios
+
+  servicio-autopuja:
+    build: ./servicios/servicio-autopuja
+    container_name: servicio-autopuja
+    restart: unless-stopped
+    environment:
+      PUERTO_AUTOPUJA: ${PUERTO_AUTOPUJA:-3004}
+      BD_AUTOPUJAS_URL: ${BD_AUTOPUJAS_URL:?Defina BD_AUTOPUJAS_URL en .env}
+      BD_AUTOPUJAS_NOMBRE: ${BD_AUTOPUJAS_NOMBRE:-bd_autopujas_agentes}
+      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
+      URL_SUBASTAS_PUJAS: http://servicio-subastas:${PUERTO_SUBASTAS:-3002}
+    depends_on:
+      broker-mensajeria:
+        condition: service_healthy
+      servicio-subastas:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3004/salud"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - red-subastas-microservicios
+
+  # ==========================================================================
+  # NIVEL 4: PUNTO DE ENTRADA UNICO (API GATEWAY) Y FRONTEND WEB
   # ==========================================================================
   puerta-enlace-api:
     build: ./puerta-enlace-api
     container_name: puerta-enlace-api
+    restart: unless-stopped
     environment:
       PUERTO_PUERTA_ENLACE: ${PUERTO_PUERTA_ENLACE:-8080}
       JWT_SECRETO: ${JWT_SECRETO:?Defina JWT_SECRETO en .env}
@@ -141,24 +201,44 @@ services:
     ports:
       - "${PUERTO_PUERTA_ENLACE:-8080}:8080"
     depends_on:
-      - servicio-catalogo
-      - servicio-subastas
-      - servicio-billetera
-      - servicio-autopuja
-      - servicio-antifraude
-      - servicio-notaria
+      servicio-catalogo:
+        condition: service_healthy
+      servicio-subastas:
+        condition: service_healthy
+      servicio-billetera:
+        condition: service_healthy
+      servicio-autopuja:
+        condition: service_healthy
+      servicio-antifraude:
+        condition: service_healthy
+      servicio-notaria:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/salud').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     networks:
       - red-subastas-microservicios
 
   interfaz-web:
     build: ./interfaz-web
     container_name: interfaz-web
+    restart: unless-stopped
     environment:
       VITE_URL_PUERTA_ENLACE: http://localhost:${PUERTO_PUERTA_ENLACE:-8080}
     ports:
       - "${PUERTO_FRONTEND:-5173}:5173"
     depends_on:
-      - puerta-enlace-api
+      puerta-enlace-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     networks:
       - red-subastas-microservicios
 
