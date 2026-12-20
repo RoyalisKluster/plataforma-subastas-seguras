@@ -8,53 +8,63 @@ on:
 
 jobs:
   validar-servicios-typescript:
-    name: Compilar Puerta de Enlace, MS-1, MS-2 y Frontend
+    name: Compilar Puerta de Enlace, Catálogo, Subastas y Frontend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Compilar Puerta de Enlace API
+      - name: Compilar y probar Puerta de Enlace API (Auth + JWT + Circuit Breaker)
         working-directory: ./puerta-enlace-api
+        run: npm install && npm test
+      - name: Compilar Servicio Catalogo (MS-1)
+        working-directory: ./servicios/servicio-catalogo
         run: npm install && npm run compilar
-      - name: Compilar Servicio Identidad y Catalogo (MS-1)
-        working-directory: ./servicios/servicio-identidad-catalogo
-        run: npm install && npm run compilar
-      - name: Compilar Servicio Subastas y Pujas (MS-2)
-        working-directory: ./servicios/servicio-subastas-pujas
-        run: npm install && npm run compilar
+      - name: Compilar y probar Servicio Subastas (MS-2)
+        working-directory: ./servicios/servicio-subastas
+        run: npm install && npm test
       - name: Compilar Interfaz Web (Frontend)
         working-directory: ./interfaz-web
         run: npm install && npm run compilar
 
   validar-servicios-python:
-    name: Validar Sintaxis y Dominios Python (MS-3 y MS-5)
+    name: Validar y probar Servicios Python (Billetera, Antifraude y Notaría)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verificar MS-3 Billetera y Garantia
-        working-directory: ./servicios/servicio-billetera-garantia
+      - name: Verificar y probar MS-3 Billetera
+        working-directory: ./servicios/servicio-billetera
         run: |
           pip install -r requirements.txt
           python -m compileall app
-      - name: Verificar MS-5 Antifraude y Notaria GraphQL
-        working-directory: ./servicios/servicio-antifraude-notaria
+          python -m unittest discover -s tests
+      - name: Verificar y probar MS-5 Antifraude
+        working-directory: ./servicios/servicio-antifraude
         run: |
           pip install -r requirements.txt
           python -m compileall app
+          python -m unittest discover -s tests
+      - name: Verificar y probar MS-6 Notaria GraphQL
+        working-directory: ./servicios/servicio-notaria
+        run: |
+          pip install -r requirements.txt
+          python -m compileall app
+          python -m unittest discover -s tests
 
   validar-servicio-go:
-    name: Compilar MS-4 Autopuja en Go
+    name: Compilar y probar MS-4 Autopuja en Go
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-      - name: Compilar Binario Autopuja Agentes
-        working-directory: ./servicios/servicio-autopuja-agentes
-        run: go build ./cmd/servidor/principal.go
+      - name: Compilar y probar Autopuja en Go
+        working-directory: ./servicios/servicio-autopuja
+        run: |
+          go test ./...
+          go build ./cmd/servidor/principal.go

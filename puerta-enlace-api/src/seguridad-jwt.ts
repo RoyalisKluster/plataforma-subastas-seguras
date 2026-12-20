@@ -68,6 +68,8 @@ export function esRutaPublica(metodo: string, rutaOriginal: string): boolean {
       ruta.startsWith('/api/v1/bienes/') ||
       ruta === '/api/v1/subastas' ||
       ruta.startsWith('/api/v1/subastas/') ||
+      ruta.startsWith('/api/v1/antifraude/') ||
+      ruta.startsWith('/api/v1/notaria/') ||
       ruta.startsWith('/api/v1/auditoria/'))
   ) {
     return true;

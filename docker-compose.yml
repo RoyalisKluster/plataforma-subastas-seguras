@@ -1,7 +1,7 @@
 services:
   # ==========================================================================
-  # INFRAESTRUCTURA TRANSVERSAL Y BASES DE DATOS AUTONOMAS (DATABASE PER SERVICE)
-  # Todas las credenciales se inyectan desde el archivo local `.env` (no versionado).
+  # INFRAESTRUCTURA TRANSVERSAL (MENSAJERIA Y CACHE DE CONCURRENCIA)
+  # Todas las credenciales se inyectan desde el archivo local `.env`.
   # ==========================================================================
   broker-mensajeria:
     image: rabbitmq:3.13-management-alpine
@@ -14,6 +14,12 @@ services:
       - "15672:15672"
     volumes:
       - volumen_rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     networks:
       - red-subastas-microservicios
 
@@ -24,80 +30,99 @@ services:
       - red-subastas-microservicios
 
   # ==========================================================================
-  # 5 MICROSERVICIOS DE NEGOCIO INDEPENDIENTES (POLIGLOTAS + HEXAGONALES)
+  # 6 MICROSERVICIOS INDEPENDIENTES DE RESPONSABILIDAD UNICA
   # ==========================================================================
-  servicio-identidad-catalogo:
-    build: ./servicios/servicio-identidad-catalogo
-    container_name: servicio-identidad-catalogo
+  servicio-catalogo:
+    build: ./servicios/servicio-catalogo
+    container_name: servicio-catalogo
     environment:
-      PUERTO_IDENTIDAD_CATALOGO: ${PUERTO_IDENTIDAD_CATALOGO:-3001}
-      JWT_SECRETO: ${JWT_SECRETO:?Defina JWT_SECRETO en .env}
+      PUERTO_CATALOGO: ${PUERTO_CATALOGO:-3001}
       BD_CATALOGO_URL: ${BD_CATALOGO_URL:?Defina BD_CATALOGO_URL en .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
     depends_on:
-      - broker-mensajeria
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 
-  servicio-subastas-pujas:
-    build: ./servicios/servicio-subastas-pujas
-    container_name: servicio-subastas-pujas
+  servicio-subastas:
+    build: ./servicios/servicio-subastas
+    container_name: servicio-subastas
     environment:
-      PUERTO_SUBASTAS_PUJAS: ${PUERTO_SUBASTAS_PUJAS:-3002}
+      PUERTO_SUBASTAS: ${PUERTO_SUBASTAS:-3002}
       BD_SUBASTAS_URL: ${BD_SUBASTAS_URL:?Defina BD_SUBASTAS_URL en .env}
       REDIS_SUBASTAS_URL: redis://cache-subastas:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
-      URL_IDENTIDAD_CATALOGO: http://servicio-identidad-catalogo:${PUERTO_IDENTIDAD_CATALOGO:-3001}
-      URL_BILLETERA_GARANTIA: http://servicio-billetera-garantia:${PUERTO_BILLETERA_GARANTIA:-3003}
+      URL_CATALOGO: http://servicio-catalogo:${PUERTO_CATALOGO:-3001}
+      URL_BILLETERA: http://servicio-billetera:${PUERTO_BILLETERA:-3003}
     depends_on:
-      - cache-subastas
-      - broker-mensajeria
+      cache-subastas:
+        condition: service_started
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 
-  servicio-billetera-garantia:
-    build: ./servicios/servicio-billetera-garantia
-    container_name: servicio-billetera-garantia
+  servicio-billetera:
+    build: ./servicios/servicio-billetera
+    container_name: servicio-billetera
     environment:
-      PUERTO_BILLETERA_GARANTIA: ${PUERTO_BILLETERA_GARANTIA:-3003}
+      PUERTO_BILLETERA: ${PUERTO_BILLETERA:-3003}
       BD_BILLETERA_URL: ${BD_BILLETERA_URL:?Defina BD_BILLETERA_URL en .env}
       RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
       PORCENTAJE_GARANTIA_DEFECTO: ${PORCENTAJE_GARANTIA_DEFECTO:-0.10}
     depends_on:
-      - broker-mensajeria
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 
-  servicio-autopuja-agentes:
-    build: ./servicios/servicio-autopuja-agentes
-    container_name: servicio-autopuja-agentes
+  servicio-autopuja:
+    build: ./servicios/servicio-autopuja
+    container_name: servicio-autopuja
     environment:
-      PUERTO_AUTOPUJA_AGENTES: ${PUERTO_AUTOPUJA_AGENTES:-3004}
+      PUERTO_AUTOPUJA: ${PUERTO_AUTOPUJA:-3004}
       BD_AUTOPUJAS_URL: ${BD_AUTOPUJAS_URL:?Defina BD_AUTOPUJAS_URL en .env}
       BD_AUTOPUJAS_NOMBRE: ${BD_AUTOPUJAS_NOMBRE:-bd_autopujas_agentes}
       RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
-      URL_SUBASTAS_PUJAS: http://servicio-subastas-pujas:${PUERTO_SUBASTAS_PUJAS:-3002}
+      URL_SUBASTAS_PUJAS: http://servicio-subastas:${PUERTO_SUBASTAS:-3002}
     depends_on:
-      - broker-mensajeria
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 
-  servicio-antifraude-notaria:
-    build: ./servicios/servicio-antifraude-notaria
-    container_name: servicio-antifraude-notaria
+  servicio-antifraude:
+    build: ./servicios/servicio-antifraude
+    container_name: servicio-antifraude
     environment:
-      PUERTO_ANTIFRAUDE_NOTARIA: ${PUERTO_ANTIFRAUDE_NOTARIA:-3005}
-      BD_AUDITORIA_URL: ${BD_AUDITORIA_URL:?Defina BD_AUDITORIA_URL en .env}
-      BD_AUDITORIA_NOMBRE: ${BD_AUDITORIA_NOMBRE:-bd_antifraude_notaria}
+      PUERTO_ANTIFRAUDE: ${PUERTO_ANTIFRAUDE:-3005}
+      BD_ANTIFRAUDE_URL: ${BD_ANTIFRAUDE_URL:?Defina BD_ANTIFRAUDE_URL en .env}
+      BD_ANTIFRAUDE_NOMBRE: ${BD_ANTIFRAUDE_NOMBRE:-bd_antifraude}
       RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
       UMBRAL_RIESGO_CONGELAMIENTO: ${UMBRAL_RIESGO_CONGELAMIENTO:-70}
     depends_on:
-      - broker-mensajeria
+      broker-mensajeria:
+        condition: service_healthy
+    networks:
+      - red-subastas-microservicios
+
+  servicio-notaria:
+    build: ./servicios/servicio-notaria
+    container_name: servicio-notaria
+    environment:
+      PUERTO_NOTARIA: ${PUERTO_NOTARIA:-3006}
+      BD_NOTARIA_URL: ${BD_NOTARIA_URL:?Defina BD_NOTARIA_URL en .env}
+      BD_NOTARIA_NOMBRE: ${BD_NOTARIA_NOMBRE:-bd_notaria}
+      RABBITMQ_URL: amqp://${RABBITMQ_USUARIO}:${RABBITMQ_CLAVE}@broker-mensajeria:5672
+    depends_on:
+      broker-mensajeria:
+        condition: service_healthy
     networks:
       - red-subastas-microservicios
 
   # ==========================================================================
-  # PUNTO DE ENTRADA UNICO (API GATEWAY) E INTERFAZ WEB (FRONTEND)
+  # PUNTO DE ENTRADA UNICO: API GATEWAY (CON AUTENTICACION JWT CENTRALIZADA)
   # ==========================================================================
   puerta-enlace-api:
     build: ./puerta-enlace-api
@@ -105,19 +130,23 @@ services:
     environment:
       PUERTO_PUERTA_ENLACE: ${PUERTO_PUERTA_ENLACE:-8080}
       JWT_SECRETO: ${JWT_SECRETO:?Defina JWT_SECRETO en .env}
-      URL_IDENTIDAD_CATALOGO: http://servicio-identidad-catalogo:${PUERTO_IDENTIDAD_CATALOGO:-3001}
-      URL_SUBASTAS_PUJAS: http://servicio-subastas-pujas:${PUERTO_SUBASTAS_PUJAS:-3002}
-      URL_BILLETERA_GARANTIA: http://servicio-billetera-garantia:${PUERTO_BILLETERA_GARANTIA:-3003}
-      URL_AUTOPUJA_AGENTES: http://servicio-autopuja-agentes:${PUERTO_AUTOPUJA_AGENTES:-3004}
-      URL_ANTIFRAUDE_NOTARIA: http://servicio-antifraude-notaria:${PUERTO_ANTIFRAUDE_NOTARIA:-3005}
+      JWT_EXPIRACION: ${JWT_EXPIRACION:-8h}
+      BD_AUTENTICACION_URL: ${BD_AUTENTICACION_URL:?Defina BD_AUTENTICACION_URL en .env}
+      URL_CATALOGO: http://servicio-catalogo:${PUERTO_CATALOGO:-3001}
+      URL_SUBASTAS: http://servicio-subastas:${PUERTO_SUBASTAS:-3002}
+      URL_BILLETERA: http://servicio-billetera:${PUERTO_BILLETERA:-3003}
+      URL_AUTOPUJA: http://servicio-autopuja:${PUERTO_AUTOPUJA:-3004}
+      URL_ANTIFRAUDE: http://servicio-antifraude:${PUERTO_ANTIFRAUDE:-3005}
+      URL_NOTARIA: http://servicio-notaria:${PUERTO_NOTARIA:-3006}
     ports:
       - "${PUERTO_PUERTA_ENLACE:-8080}:8080"
     depends_on:
-      - servicio-identidad-catalogo
-      - servicio-subastas-pujas
-      - servicio-billetera-garantia
-      - servicio-autopuja-agentes
-      - servicio-antifraude-notaria
+      - servicio-catalogo
+      - servicio-subastas
+      - servicio-billetera
+      - servicio-autopuja
+      - servicio-antifraude
+      - servicio-notaria
     networks:
       - red-subastas-microservicios
 
@@ -135,7 +164,6 @@ services:
 
 volumes:
   volumen_rabbitmq:
-  volumen_bd_billetera:
 
 networks:
   red-subastas-microservicios:

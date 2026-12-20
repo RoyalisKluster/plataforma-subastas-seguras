@@ -8,7 +8,54 @@ const {
   extraerYValidarTokenJwt
 } = require('../dist/seguridad-jwt');
 
+const {
+  ConflictoAutenticacionError,
+  CredencialesInvalidasError,
+  RepositorioUsuariosMemoriaGateway,
+  ServicioAutenticacionGateway
+} = require('../dist/servicio-autenticacion');
+
 const SECRETO_PRUEBA = 'secreto_de_pruebas_unitario_con_mas_de_32_caracteres_seguros';
+
+test('registra usuarios, emite JWT y rechaza duplicados o claves incorrectas en la pasarela', async () => {
+  const repo = new RepositorioUsuariosMemoriaGateway();
+  const servicio = new ServicioAutenticacionGateway(repo, () => SECRETO_PRUEBA, '1h');
+
+  const registro = await servicio.registrarUsuario({
+    nombre: 'Carlos Perez',
+    correo: 'CARLOS@correo.com',
+    contrasena: 'claveSegura123',
+    rol: 'COMPRADOR'
+  });
+  assert.ok(registro.token);
+  assert.equal(registro.usuario.correo, 'carlos@correo.com');
+
+  const credenciales = extraerYValidarTokenJwt(`Bearer ${registro.token}`, SECRETO_PRUEBA);
+  assert.equal(credenciales.usuarioId, registro.usuario.id);
+  assert.equal(credenciales.rol, 'COMPRADOR');
+
+  await assert.rejects(
+    () =>
+      servicio.registrarUsuario({
+        nombre: 'Duplicado',
+        correo: 'carlos@correo.com',
+        contrasena: 'claveSegura123',
+        rol: 'COMPRADOR'
+      }),
+    ConflictoAutenticacionError
+  );
+
+  await assert.rejects(
+    () => servicio.iniciarSesion({ correo: 'carlos@correo.com', contrasena: 'incorrecta' }),
+    CredencialesInvalidasError
+  );
+
+  const ingreso = await servicio.iniciarSesion({
+    correo: 'carlos@correo.com',
+    contrasena: 'claveSegura123'
+  });
+  assert.ok(ingreso.token);
+});
 
 test('clasifica correctamente rutas publicas y rutas protegidas en la pasarela', () => {
   assert.equal(esRutaPublica('GET', '/salud'), true);

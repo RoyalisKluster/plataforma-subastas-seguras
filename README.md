@@ -21,18 +21,19 @@ Las plataformas convencionales de subastas en línea sufren tres vulnerabilidade
 
 ## 2. Arquitectura del Sistema y Diversidad Tecnológica
 
-Todo el tráfico de la `interfaz-web` ingresa exclusivamente a través de `puerta-enlace-api` (**API Gateway**), respetando autonomía estricta de datos (*Database per Service*):
+Todo el tráfico de la `interfaz-web` ingresa exclusivamente a través de `puerta-enlace-api` (**API Gateway**), que centraliza la **autenticación de usuarios y JWT**, *Rate Limiting* y *Circuit Breaker*. Los 6 microservicios internos mantienen una **única responsabilidad de negocio** y autonomía estricta de datos (*Database per Service*):
 
-| Componente | Tecnología / Lenguaje | Persistencia Propia | Responsabilidad de Dominio |
+| Componente | Tecnología / Lenguaje | Persistencia Propia | Responsabilidad Única |
 | :--- | :--- | :--- | :--- |
-| **`puerta-enlace-api`** | Node.js + Express (TS) | *Stateless* | Punto único de entrada, enrutamiento `/api/v1` y `/graphql`, JWT, *Rate Limiting* y registro de tráfico. |
-| **MS-1: `servicio-identidad-catalogo`** | TypeScript + **NestJS** | **PostgreSQL en NEON** | Gestión de usuarios, autenticación JWT y catálogo/estados de bienes físicos. |
-| **MS-2: `servicio-subastas-pujas`** | TypeScript + **Node.js** | **PostgreSQL en Supabase** + **Redis** | *Core Domain*: Agregado `Subasta`, validación de incrementos, política *Anti-Sniping* y coordinación Saga. |
-| **MS-3: `servicio-billetera-garantia`** | **Python** + **FastAPI** | **PostgreSQL en Aiven** | Billetera virtual con precisión decimal, retención *Escrow*, compensaciones Saga y OpenAPI. |
-| **MS-4: `servicio-autopuja-agentes`** | **Go (Golang)** | **MongoDB Atlas** (`bd_autopujas_agentes`) | Agentes reactivos de *Proxy Auto-Bidding* impulsados por eventos de RabbitMQ. |
-| **MS-5: `servicio-antifraude-notaria`** | **Python** + **FastAPI** + **GraphQL** | **MongoDB Atlas** (`bd_antifraude_notaria`) | Heurísticas contra *Shill Bidding* y cadena notarial de hashes SHA-256 consultable por REST y GraphQL. |
-| **`interfaz-web`** | **React 18** + TypeScript + Vite | — | Interfaz modular de usuario conectada a la Puerta de Enlace API. |
-| **`broker-mensajeria`** | **RabbitMQ 3** | Volumen persistente | Bus de eventos asíncronos entre contextos delimitados. |
+| **`puerta-enlace-api`** | Node.js + Express (TS) | **PostgreSQL** (`BD_AUTENTICACION_URL`) | Punto único de entrada, **autenticación (registro/ingreso/JWT)**, *Rate Limiting* y *Circuit Breaker*. |
+| **MS-1: `servicio-catalogo`** | TypeScript + **NestJS** | **PostgreSQL** (`BD_CATALOGO_URL`) | Catálogo y ciclo de disponibilidad de bienes físicos (`DISPONIBLE`, `EN_SUBASTA`, `ADJUDICADO`). |
+| **MS-2: `servicio-subastas`** | TypeScript + **Node.js** | **PostgreSQL** (`BD_SUBASTAS_URL`) + **Redis** | *Core Domain*: Agregado `Subasta`, pujas, política *Anti-Sniping* y coordinación Saga. |
+| **MS-3: `servicio-billetera`** | **Python** + **FastAPI** | **PostgreSQL** (`BD_BILLETERA_URL`) | Saldos con precisión decimal, retención/liberación *Escrow* y liquidación Saga. |
+| **MS-4: `servicio-autopuja`** | **Go (Golang)** | **MongoDB** (`BD_AUTOPUJAS_URL`) | Agentes reactivos de autopuja (*Proxy Bidding*) impulsados por eventos de RabbitMQ. |
+| **MS-5: `servicio-antifraude`** | **Python** + **FastAPI** | **MongoDB** (`BD_ANTIFRAUDE_URL`) | Heurísticas contra *Shill Bidding*, alertas y emisión de eventos de congelamiento. |
+| **MS-6: `servicio-notaria`** | **Python** + **FastAPI** + **GraphQL** | **MongoDB** (`BD_NOTARIA_URL`) | Cadena inmutable de hashes SHA-256 y certificados de adjudicación vía REST y GraphQL. |
+| **`interfaz-web`** | **React 18** + TypeScript + Vite | — | Interfaz modular conectada exclusivamente a la Puerta de Enlace API. |
+| **`broker-mensajeria`** | **RabbitMQ 3** | Volumen persistente | Bus de eventos asíncronos (`eventos.subastas`). |
 
 ### Estructura Interna Hexagonal en Cada Microservicio
 Cada microservicio aísla sus reglas de negocio en tres capas concéntricas:
@@ -53,10 +54,6 @@ Cada microservicio aísla sus reglas de negocio en tres capas concéntricas:
    ```bash
    cp .env.example .env
    ```
-   Configure `BD_CATALOGO_URL` con la cadena de conexión PostgreSQL de NEON para MS-1.
-   Configure `BD_SUBASTAS_URL` con la cadena PostgreSQL de Supabase para MS-2; la plantilla `.env.example` no incluye credenciales.
-   Configure `BD_AUTOPUJAS_URL` y `BD_AUDITORIA_URL` con las URI de MongoDB Atlas; MS-4 y MS-5 usan bases independientes indicadas por sus variables `*_NOMBRE`.
-   Configure `BD_BILLETERA_URL` con la cadena PostgreSQL de Aiven para MS-3.
 2. Construir las imágenes y levantar todos los contenedores en segundo plano:
    ```bash
    docker compose up --build -d
@@ -68,15 +65,16 @@ Cada microservicio aísla sus reglas de negocio en tres capas concéntricas:
 
 ### Puntos de Acceso Principales
 * **Interfaz Web (Frontend):** http://localhost:5173
-* **Puerta de Enlace API (Salud):** http://localhost:8080/salud
+* **Puerta de Enlace API (Salud y Circuitos):** http://localhost:8080/salud
 * **Catálogo vía API Gateway:** http://localhost:8080/api/v1/bienes
 * **Subastas vía API Gateway:** http://localhost:8080/api/v1/subastas
-* **Billetera vía API Gateway:** http://localhost:8080/api/v1/billeteras/usr-comprador-01
-* **Explorador GraphQL (Notaría y Antifraude):** http://localhost:8080/graphql
+* **Alertas Antifraude vía API Gateway:** http://localhost:8080/api/v1/antifraude/alertas
+* **Certificados Notariales vía API Gateway:** http://localhost:8080/api/v1/notaria/certificados
+* **Explorador GraphQL (Notaría SHA-256):** http://localhost:8080/graphql
 * **Panel de Administración RabbitMQ:** http://localhost:15672 *(usando las credenciales definidas en su `.env` local)*
 
 ### Detener los Servicios
 ```bash
 docker compose down
 ```
-*(Agregue `-v` únicamente si desea eliminar los volúmenes persistentes de las bases de datos).*
+*(Agregue `-v` únicamente si desea eliminar los volúmenes persistentes).*

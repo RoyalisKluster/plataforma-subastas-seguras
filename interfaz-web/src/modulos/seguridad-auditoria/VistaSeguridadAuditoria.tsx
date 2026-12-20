@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { consultarApiGraphQL } from '../../compartido/clienteApi';
+import { consultarApiGraphQL, consultarApiRest } from '../../compartido/clienteApi';
 
 interface EslabonNotarial {
   indice: number;
@@ -37,9 +37,8 @@ interface AlertaFraude {
   fechaDeteccion: string;
 }
 
-interface RespuestaTableroAuditoriaGQL {
+interface RespuestaListaCertificadosGQL {
   listarCertificadosNotariales: CertificadoNotarial[];
-  listarAlertasFraude: AlertaFraude[];
 }
 
 interface RespuestaDetalleCertificadoGQL {
@@ -47,12 +46,8 @@ interface RespuestaDetalleCertificadoGQL {
   verificarCadenaNotarial: boolean;
 }
 
-interface RespuestaMutacionFraudeGQL {
-  registrarEvaluacionManualFraude: AlertaFraude;
-}
-
-const CONSULTA_TABLERO_AUDITORIA = `
-  query TableroAuditoria($puntajeMinimo: Int!) {
+const CONSULTA_CERTIFICADOS = `
+  query ListarCertificados {
     listarCertificadosNotariales {
       certificadoId
       subastaId
@@ -65,16 +60,6 @@ const CONSULTA_TABLERO_AUDITORIA = `
       hashRaiz
       hashSelloFinal
       integridadVerificada
-    }
-    listarAlertasFraude(puntajeMinimo: $puntajeMinimo) {
-      alertaId
-      subastaId
-      postorSospechosoId
-      vendedorId
-      puntajeRiesgo
-      reglasActivadas
-      subastaCongelada
-      fechaDeteccion
     }
   }
 `;
@@ -107,23 +92,10 @@ const CONSULTA_VERIFICAR_SUBASTA = `
   }
 `;
 
-const MUTACION_ALERTA_MANUAL = `
-  mutation RegistrarFraudeManual($subastaId: String!, $postorId: String!, $motivo: String!) {
-    registrarEvaluacionManualFraude(
-      subastaId: $subastaId
-      postorSospechosoId: $postorId
-      motivo: $motivo
-    ) {
-      alertaId
-      subastaId
-      puntajeRiesgo
-      subastaCongelada
-    }
-  }
-`;
-
 /**
- * MODULO DEL INTEGRANTE 2: Monitor Antifraude (Shill Bidding) y Notaria SHA-256 via GraphQL (MS-5).
+ * Monitor separado en los dos microservicios especializados:
+ * - MS-5 `servicio-antifraude`: alertas REST (`/api/v1/antifraude/alertas`)
+ * - MS-6 `servicio-notaria`: certificados SHA-256 GraphQL (`/graphql`)
  */
 export function VistaSeguridadAuditoria() {
   const [certificados, establecerCertificados] = useState<CertificadoNotarial[]>([]);
@@ -136,11 +108,12 @@ export function VistaSeguridadAuditoria() {
   const sesionActiva = Boolean(sessionStorage.getItem('usuario'));
 
   async function cargarTablero(minimo = puntajeMinimo) {
-    const datos = await consultarApiGraphQL<RespuestaTableroAuditoriaGQL>(CONSULTA_TABLERO_AUDITORIA, {
-      puntajeMinimo: minimo
-    });
-    establecerCertificados(datos.listarCertificadosNotariales);
-    establecerAlertas(datos.listarAlertasFraude);
+    const [datosCertificados, listaAlertas] = await Promise.all([
+      consultarApiGraphQL<RespuestaListaCertificadosGQL>(CONSULTA_CERTIFICADOS),
+      consultarApiRest<AlertaFraude[]>(`/api/v1/antifraude/alertas?puntajeMinimo=${minimo}`)
+    ]);
+    establecerCertificados(datosCertificados.listarCertificadosNotariales);
+    establecerAlertas(listaAlertas);
   }
 
   useEffect(() => {
@@ -183,14 +156,17 @@ export function VistaSeguridadAuditoria() {
     establecerMensaje('');
 
     try {
-      const respuesta = await consultarApiGraphQL<RespuestaMutacionFraudeGQL>(MUTACION_ALERTA_MANUAL, {
-        subastaId: String(datos.get('subastaId')).trim(),
-        postorId: String(datos.get('postorId')).trim(),
-        motivo: String(datos.get('motivo')).trim()
+      const alerta = await consultarApiRest<AlertaFraude>('/api/v1/antifraude/alertas', {
+        method: 'POST',
+        body: JSON.stringify({
+          subastaId: String(datos.get('subastaId')).trim(),
+          postorSospechosoId: String(datos.get('postorId')).trim(),
+          motivo: String(datos.get('motivo')).trim()
+        })
       });
       formulario.reset();
       establecerMensaje(
-        `Alerta ${respuesta.registrarEvaluacionManualFraude.alertaId} emitida. Evento de congelamiento enviado a subastas.`
+        `Alerta ${alerta.alertaId} emitida por servicio-antifraude. Evento de congelamiento enviado.`
       );
       await cargarTablero();
     } catch (e) {
@@ -200,9 +176,10 @@ export function VistaSeguridadAuditoria() {
 
   return (
     <section>
-      <h2>Monitor Antifraude y Notaría Criptográfica SHA-256 (MS-5: FastAPI + GraphQL)</h2>
+      <h2>Antifraude (MS-5) y Notaría Criptográfica SHA-256 (MS-6: GraphQL)</h2>
       <p>
-        Consultas jerárquicas sin <em>over-fetching</em> mediante <code>POST /graphql</code> en la Puerta de Enlace.
+        Alertas de colusión vía <code>/api/v1/antifraude/alertas</code> (<code>servicio-antifraude</code>) y
+        certificados SHA-256 vía <code>POST /graphql</code> (<code>servicio-notaria</code>).
       </p>
       {error && (
         <p role="alert" style={{ color: '#b91c1c' }}>
@@ -334,7 +311,7 @@ export function VistaSeguridadAuditoria() {
           onSubmit={emitirCongelamientoManual}
           style={{ padding: '1rem', border: '1px solid #cbd5e1', borderRadius: '8px' }}
         >
-          <h3>Reportar colusión manual y congelar subasta (Mutación GraphQL)</h3>
+          <h3>Reportar colusión manual y congelar subasta (POST /api/v1/antifraude/alertas)</h3>
           <label>
             ID Subasta <input name="subastaId" required placeholder="sub-..." />
           </label>{' '}
