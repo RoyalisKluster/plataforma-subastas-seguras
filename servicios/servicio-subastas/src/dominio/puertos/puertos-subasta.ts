@@ -29,6 +29,7 @@ export interface BloqueoConcurrenciaPuerto {
 }
 
 export interface CatalogoBienesPuerto {
+  obtenerPropietarioBien(bienId: string): Promise<string>;
   reservarBien(bienId: string): Promise<void>;
   liberarBien(bienId: string): Promise<void>;
 }

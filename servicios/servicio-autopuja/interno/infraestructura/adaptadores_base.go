@@ -91,7 +91,17 @@ func RegistrarRutasHTTP(mux *http.ServeMux, servicio *aplicacion.ServicioAplicac
 			return
 		}
 		if r.Method == http.MethodGet {
-			lista, err := servicio.ListarPorUsuario(r.URL.Query().Get("usuarioId"))
+			usuarioAutenticado := r.Header.Get("x-usuario-id")
+			if usuarioAutenticado == "" {
+				responderJSON(w, http.StatusUnauthorized, map[string]string{"error": "Se requiere una identidad autenticada"})
+				return
+			}
+			usuarioSolicitado := r.URL.Query().Get("usuarioId")
+			if usuarioSolicitado != "" && usuarioSolicitado != usuarioAutenticado {
+				responderJSON(w, http.StatusForbidden, map[string]string{"error": "Solo puedes consultar tus propios agentes"})
+				return
+			}
+			lista, err := servicio.ListarPorUsuario(usuarioAutenticado)
 			if err != nil {
 				responderJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
@@ -113,6 +123,15 @@ func RegistrarRutasHTTP(mux *http.ServeMux, servicio *aplicacion.ServicioAplicac
 				responderJSON(w, http.StatusBadRequest, map[string]string{"error": "usuarioId y subastaId son obligatorios"})
 				return
 			}
+			usuarioAutenticado := r.Header.Get("x-usuario-id")
+			if usuarioAutenticado == "" {
+				responderJSON(w, http.StatusUnauthorized, map[string]string{"error": "Se requiere una identidad autenticada"})
+				return
+			}
+			if cmd.UsuarioID != usuarioAutenticado {
+				responderJSON(w, http.StatusForbidden, map[string]string{"error": "El agente debe pertenecer a la cuenta autenticada"})
+				return
+			}
 			agente, err := servicio.ConfigurarAgente(cmd)
 			if err != nil {
 				responderJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -129,6 +148,10 @@ func RegistrarRutasHTTP(mux *http.ServeMux, servicio *aplicacion.ServicioAplicac
 		usuarioID := strings.TrimPrefix(r.URL.Path, "/api/v1/autopujas/usuario/")
 		if r.Method != http.MethodGet {
 			responderJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Metodo no permitido"})
+			return
+		}
+		if usuarioID == "" || usuarioID != r.Header.Get("x-usuario-id") {
+			responderJSON(w, http.StatusForbidden, map[string]string{"error": "Solo puedes consultar tus propios agentes"})
 			return
 		}
 		lista, err := servicio.ListarPorUsuario(usuarioID)

@@ -64,6 +64,7 @@ export function esRutaPublica(metodo: string, rutaOriginal: string): boolean {
   // Consultas publicas del catalogo de bienes, sala de subastas y verificador notarial/antifraude
   if (
     verbo === 'GET' &&
+    !/^\/api\/v1\/subastas\/[^/]+\/postores$/.test(ruta) &&
     (ruta === '/api/v1/bienes' ||
       ruta.startsWith('/api/v1/bienes/') ||
       ruta === '/api/v1/subastas' ||
@@ -111,5 +112,88 @@ export function crearMiddlewareAutenticacionJwt(proveedorSecreto: () => string =
         detalle: (error as Error).message
       });
     }
+  };
+}
+
+export function motivoDenegacionPorRol(
+  metodo: string,
+  rutaOriginal: string,
+  usuarioId: string | undefined,
+  rol: string | undefined
+): string | null {
+  const solicitud = new URL(rutaOriginal, 'http://localhost');
+  const verbo = metodo.toUpperCase();
+  const ruta = solicitud.pathname;
+
+  if (verbo === 'OPTIONS') return null;
+  if (
+    (verbo === 'PATCH' && /^\/api\/v1\/bienes\/[^/]+\/estado$/.test(ruta)) ||
+    (verbo === 'POST' && /^\/api\/v1\/garantias\/retenciones(?:\/[^/]+\/compensacion)?$/.test(ruta)) ||
+    (verbo === 'POST' && /^\/api\/v1\/subastas\/[^/]+\/cierre$/.test(ruta))
+  ) {
+    return 'Esta operación es interna y solo puede ser ejecutada por los microservicios autorizados.';
+  }
+
+  let rolesPermitidos: string[] | null = null;
+  if (
+    (verbo === 'POST' && ruta === '/api/v1/bienes') ||
+    (verbo === 'POST' && ruta === '/api/v1/subastas')
+  ) {
+    rolesPermitidos = ['VENDEDOR', 'AMBOS'];
+  } else if (
+    (verbo === 'POST' && /^\/api\/v1\/subastas\/[^/]+\/pujas$/.test(ruta)) ||
+    (verbo === 'POST' && ruta === '/api/v1/autopujas') ||
+    (verbo === 'POST' && /^\/api\/v1\/billeteras\/[^/]+\/depositos$/.test(ruta))
+  ) {
+    rolesPermitidos = ['COMPRADOR', 'AMBOS'];
+  }
+
+  if (rolesPermitidos && !rolesPermitidos.includes(rol || '')) {
+    return `Esta operación requiere uno de estos roles: ${rolesPermitidos.join(' o ')}.`;
+  }
+
+  const rutaBilletera = ruta.match(/^\/api\/v1\/billeteras\/([^/]+)(?:\/depositos)?$/);
+  const rutaGarantias = ruta.match(/^\/api\/v1\/garantias\/usuario\/([^/]+)$/);
+  const usuarioObjetivo = rutaBilletera?.[1] || rutaGarantias?.[1];
+  if (
+    usuarioObjetivo &&
+    ((verbo === 'GET' && (rutaBilletera || rutaGarantias)) ||
+      (verbo === 'POST' && rutaBilletera?.[0].endsWith('/depositos')))
+  ) {
+    let usuarioDecodificado: string;
+    try {
+      usuarioDecodificado = decodeURIComponent(usuarioObjetivo);
+    } catch {
+      return 'El identificador de usuario de la ruta no es válido.';
+    }
+    if (!usuarioId || usuarioDecodificado !== usuarioId) {
+      return 'Solo puedes consultar o modificar la billetera de tu propia cuenta.';
+    }
+  }
+
+  if (ruta === '/api/v1/autopujas' && verbo === 'GET') {
+    if (!usuarioId || solicitud.searchParams.get('usuarioId') !== usuarioId) {
+      return 'Solo puedes consultar tus propios agentes de autopuja.';
+    }
+  }
+
+  return null;
+}
+
+export function crearMiddlewareAutorizacionPorRol() {
+  return (solicitud: Request, respuesta: Response, siguiente: NextFunction): void => {
+    const usuarioId = solicitud.headers['x-usuario-id'];
+    const rol = solicitud.headers['x-usuario-rol'];
+    const motivo = motivoDenegacionPorRol(
+      solicitud.method,
+      solicitud.originalUrl || solicitud.url,
+      typeof usuarioId === 'string' ? usuarioId : undefined,
+      typeof rol === 'string' ? rol : undefined
+    );
+    if (motivo) {
+      respuesta.status(403).json({ error: motivo });
+      return;
+    }
+    siguiente();
   };
 }

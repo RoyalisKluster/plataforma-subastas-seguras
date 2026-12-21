@@ -5,7 +5,11 @@ import { createProxyMiddleware } from 'http-proxy-middleware';
 import type { IncomingMessage, ServerResponse } from 'http';
 import dotenv from 'dotenv';
 import { DisyuntorServicio } from './resiliencia-disyuntor';
-import { crearMiddlewareAutenticacionJwt, obtenerSecretoJwt } from './seguridad-jwt';
+import {
+  crearMiddlewareAutenticacionJwt,
+  crearMiddlewareAutorizacionPorRol,
+  obtenerSecretoJwt
+} from './seguridad-jwt';
 import {
   ConflictoAutenticacionError,
   CredencialesInvalidasError,
@@ -205,6 +209,7 @@ async function iniciarServidor(): Promise<void> {
 
   // Validacion Stateless JWT e inyeccion segura de identidad hacia los microservicios
   aplicacion.use(crearMiddlewareAutenticacionJwt());
+  aplicacion.use(crearMiddlewareAutorizacionPorRol());
 
   // Enrutamiento hacia los 6 microservicios de responsabilidad unica
   registrarRutaProtegidaConDisyuntor(aplicacion, ['/api/v1/bienes'], URL_CATALOGO, disyuntores.catalogo);

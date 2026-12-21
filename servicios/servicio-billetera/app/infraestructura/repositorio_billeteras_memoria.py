@@ -3,7 +3,7 @@ ADAPTADOR SECUNDARIO EN MEMORIA (PRUEBAS UNITARIAS Y ENTORNOS SIN BD)
 """
 from decimal import Decimal
 import threading
-from typing import Dict, List, Optional, Set
+from typing import Callable, Dict, List, Optional, Set, TypeVar
 
 from app.dominio.billetera import (
     Billetera,
@@ -11,6 +11,8 @@ from app.dominio.billetera import (
     RepositorioBilleterasPuerto,
     RetencionGarantia,
 )
+
+T = TypeVar("T")
 
 
 class RepositorioBilleterasMemoria(RepositorioBilleterasPuerto):
@@ -33,6 +35,13 @@ class RepositorioBilleterasMemoria(RepositorioBilleterasPuerto):
     def guardar(self, billetera: Billetera) -> None:
         with self._candado:
             self._almacen[billetera.usuario_id] = billetera
+
+    def actualizar(self, usuario_id: str, operacion: Callable[[Billetera], T]) -> T:
+        with self._candado:
+            billetera = self.obtener_o_crear(usuario_id)
+            resultado = operacion(billetera)
+            self.guardar(billetera)
+            return resultado
 
     def registrar_deposito_idempotente(
         self, usuario_id: str, monto: MontoDecimal, referencia: str

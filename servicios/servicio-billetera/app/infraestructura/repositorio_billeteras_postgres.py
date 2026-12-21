@@ -151,7 +151,7 @@ ADAPTADOR SECUNDARIO POSTGRESQL: PERSISTENCIA ACID DE BILLETERAS Y GARANTIAS ESC
 from contextlib import contextmanager
 from decimal import Decimal
 import os
-from typing import Dict, Iterator, List, Optional
+from typing import Callable, Dict, Iterator, List, Optional, TypeVar
 from psycopg2 import pool
 
 from app.dominio.billetera import (
@@ -160,6 +160,8 @@ from app.dominio.billetera import (
     RepositorioBilleterasPuerto,
     RetencionGarantia,
 )
+
+T = TypeVar("T")
 
 
 class RepositorioBilleterasPostgres(RepositorioBilleterasPuerto):
@@ -312,6 +314,13 @@ class RepositorioBilleterasPostgres(RepositorioBilleterasPuerto):
     def guardar(self, billetera: Billetera) -> None:
         with self._transaccion() as cursor:
             self._guardar_billetera_con_cursor(cursor, billetera)
+
+    def actualizar(self, usuario_id: str, operacion: Callable[[Billetera], T]) -> T:
+        with self._transaccion() as cursor:
+            billetera = self._cargar_billetera_con_cursor(cursor, usuario_id, bloquear=True)
+            resultado = operacion(billetera)
+            self._guardar_billetera_con_cursor(cursor, billetera)
+            return resultado
 
     def registrar_deposito_idempotente(
         self, usuario_id: str, monto: MontoDecimal, referencia: str

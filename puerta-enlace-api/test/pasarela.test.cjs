@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { DisyuntorServicio } = require('../dist/resiliencia-disyuntor');
 const {
   crearMiddlewareAutenticacionJwt,
+  motivoDenegacionPorRol,
   esRutaPublica,
   extraerYValidarTokenJwt
 } = require('../dist/seguridad-jwt');
@@ -62,6 +63,7 @@ test('clasifica correctamente rutas publicas y rutas protegidas en la pasarela',
   assert.equal(esRutaPublica('POST', '/api/v1/autenticacion/ingreso'), true);
   assert.equal(esRutaPublica('GET', '/api/v1/bienes'), true);
   assert.equal(esRutaPublica('GET', '/api/v1/subastas/sub-1'), true);
+  assert.equal(esRutaPublica('GET', '/api/v1/subastas/sub-1/postores'), false);
   assert.equal(esRutaPublica('POST', '/graphql'), true);
 
   assert.equal(esRutaPublica('POST', '/api/v1/bienes'), false);
@@ -125,6 +127,47 @@ test('valida JWT valido, limpia encabezados suplantados y rechaza solicitudes si
   assert.equal(reqConToken.headers['x-usuario-id'], 'usr-ana-1');
   assert.equal(reqConToken.headers['x-usuario-correo'], 'ana@correo.com');
   assert.equal(reqConToken.headers['x-usuario-rol'], 'COMPRADOR');
+});
+
+test('autoriza operaciones por rol y limita las consultas a la billetera y agentes propios', () => {
+  assert.equal(motivoDenegacionPorRol('POST', '/api/v1/bienes', 'usr-vendedor', 'VENDEDOR'), null);
+  assert.equal(motivoDenegacionPorRol('POST', '/api/v1/subastas', 'usr-ambos', 'AMBOS'), null);
+  assert.match(
+    motivoDenegacionPorRol('POST', '/api/v1/bienes', 'usr-comprador', 'COMPRADOR'),
+    /VENDEDOR/
+  );
+  assert.equal(
+    motivoDenegacionPorRol('POST', '/api/v1/subastas/sub-1/pujas', 'usr-comprador', 'COMPRADOR'),
+    null
+  );
+  assert.match(
+    motivoDenegacionPorRol('POST', '/api/v1/autopujas', 'usr-vendedor', 'VENDEDOR'),
+    /COMPRADOR/
+  );
+  assert.equal(
+    motivoDenegacionPorRol('GET', '/api/v1/billeteras/usr-ana', 'usr-ana', 'COMPRADOR'),
+    null
+  );
+  assert.match(
+    motivoDenegacionPorRol('GET', '/api/v1/billeteras/usr-ana', 'usr-otra', 'COMPRADOR'),
+    /propia cuenta/
+  );
+  assert.equal(
+    motivoDenegacionPorRol('GET', '/api/v1/autopujas?usuarioId=usr-ana', 'usr-ana', 'COMPRADOR'),
+    null
+  );
+  assert.match(
+    motivoDenegacionPorRol('GET', '/api/v1/autopujas', 'usr-ana', 'COMPRADOR'),
+    /propios agentes/
+  );
+  assert.match(
+    motivoDenegacionPorRol('PATCH', '/api/v1/bienes/bien-1/estado', 'usr-vendedor', 'VENDEDOR'),
+    /interna/
+  );
+  assert.match(
+    motivoDenegacionPorRol('POST', '/api/v1/garantias/retenciones', 'usr-comprador', 'COMPRADOR'),
+    /interna/
+  );
 });
 
 test('disyuntor (Circuit Breaker) abre tras fallos consecutivos y se recupera tras enfriamiento', () => {

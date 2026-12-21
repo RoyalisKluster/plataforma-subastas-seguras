@@ -1,5 +1,11 @@
 import { randomUUID } from 'crypto';
-import { Dinero, OrigenPuja, Puja, Subasta } from '../../dominio/agregados/subasta';
+import {
+  Dinero,
+  OrigenPuja,
+  Puja,
+  Subasta,
+  SubastaNoActivaExcepcion
+} from '../../dominio/agregados/subasta';
 import {
   CustodiaGarantiaPuerto,
   BloqueoConcurrenciaPuerto,
@@ -23,6 +29,13 @@ export interface ComandoRealizarPuja {
   postorId: string;
   monto: number;
   origen: OrigenPuja;
+}
+
+export class BienNoPropioExcepcion extends Error {
+  constructor() {
+    super('El bien debe pertenecer al vendedor autenticado.');
+    this.name = 'BienNoPropioExcepcion';
+  }
 }
 
 /**
@@ -65,6 +78,9 @@ export class ServicioAplicacionSubastas {
       throw new Error('Los precios de subasta son invalidos.');
     }
 
+    if (await this.catalogo.obtenerPropietarioBien(subasta.bienId) !== comando.vendedorId) {
+      throw new BienNoPropioExcepcion();
+    }
     await this.catalogo.reservarBien(subasta.bienId);
     try {
       await this.repositorioSubastas.guardar(subasta);
@@ -158,6 +174,20 @@ export class ServicioAplicacionSubastas {
       }
       return subasta;
     });
+  }
+
+  async cerrarSubastasVencidas(ahora: Date = new Date()): Promise<void> {
+    const vencidas = (await this.repositorioSubastas.listarTodas()).filter((subasta) =>
+      subasta.obtenerEstado() === 'ACTIVA' &&
+      subasta.obtenerFechaCierre().getTime() <= ahora.getTime()
+    );
+    for (const subasta of vencidas) {
+      try {
+        await this.cerrarSubasta(subasta.id);
+      } catch (error) {
+        if (!(error instanceof SubastaNoActivaExcepcion)) throw error;
+      }
+    }
   }
 
   async crearSubastaBaseDemo(): Promise<void> {

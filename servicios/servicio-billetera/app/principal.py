@@ -5,7 +5,7 @@ Arquitectura Hexagonal en Python + FastAPI + PostgreSQL + RabbitMQ.
 from contextlib import asynccontextmanager
 import os
 from typing import Optional
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -116,6 +116,14 @@ def obtener_servicio() -> ServicioAplicacionBilletera:
     return estado_app["servicio"]
 
 
+def validar_propietario(usuario_id: str, solicitud: Request) -> None:
+    usuario_autenticado = solicitud.headers.get("x-usuario-id")
+    if not usuario_autenticado:
+        raise HTTPException(status_code=401, detail="Se requiere una identidad autenticada.")
+    if usuario_autenticado != usuario_id:
+        raise HTTPException(status_code=403, detail="Solo puedes operar sobre tu propia billetera.")
+
+
 @aplicacion.get("/salud", tags=["Salud"])
 def verificar_salud():
     return {
@@ -126,7 +134,8 @@ def verificar_salud():
 
 
 @aplicacion.get("/api/v1/billeteras/{usuario_id}", tags=["Billeteras"])
-def consultar_billetera(usuario_id: str):
+def consultar_billetera(usuario_id: str, solicitud: Request):
+    validar_propietario(usuario_id, solicitud)
     try:
         b = obtener_servicio().consultar_billetera(usuario_id)
         return {
@@ -140,7 +149,8 @@ def consultar_billetera(usuario_id: str):
 
 
 @aplicacion.post("/api/v1/billeteras/{usuario_id}/depositos", status_code=201, tags=["Billeteras"])
-def realizar_deposito(usuario_id: str, cuerpo: SolicitudDeposito):
+def realizar_deposito(usuario_id: str, cuerpo: SolicitudDeposito, solicitud: Request):
+    validar_propietario(usuario_id, solicitud)
     try:
         b = obtener_servicio().depositar(usuario_id, cuerpo.monto, cuerpo.referencia)
         return {
@@ -154,7 +164,8 @@ def realizar_deposito(usuario_id: str, cuerpo: SolicitudDeposito):
 
 
 @aplicacion.get("/api/v1/garantias/usuario/{usuario_id}", tags=["Garantias Saga"])
-def listar_garantias_usuario(usuario_id: str):
+def listar_garantias_usuario(usuario_id: str, solicitud: Request):
+    validar_propietario(usuario_id, solicitud)
     retenciones = obtener_servicio().listar_retenciones_usuario(usuario_id)
     return [serializar_retencion(r) for r in retenciones]
 

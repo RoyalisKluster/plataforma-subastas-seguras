@@ -55,7 +55,7 @@ export class ControladorCatalogo {
     @Body() cuerpo: Omit<ComandoRegistrarBien, 'id'>,
     @Headers('x-usuario-id') usuarioIdGateway?: string
   ) {
-    const propietarioId = usuarioIdGateway || cuerpo?.propietarioId;
+    const propietarioId = usuarioIdGateway;
     if (
       !cuerpo ||
       !cuerpo.titulo?.trim() ||
